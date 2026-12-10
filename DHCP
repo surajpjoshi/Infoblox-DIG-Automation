@@ -1,0 +1,23 @@
+SOP: Migrating DHCP from IB-V1526 to IB-V1425 (Keeping IP Unchanged)
+Phase One: Preparation and License Replacement
+Step	Action	Key Points
+1.1	Record the old appliance's network information	In Grid Manager, navigate to Grid → Grid Manager → Members, find the 1526 member, and record its IP address, subnet mask, gateway, VLAN and other information.
+1.2	Record Grid access information	Record the Grid Master VIP, Grid Name, Shared Secret, which will be used later when the new appliance joins the Grid.
+1.3	Deploy the new IB-V1425 virtual machine	Deploy the new vNIOS 1425 on the hypervisor, but do not power it on with network connectivity yet, to avoid IP conflicts with the old appliance.
+1.4	Apply for replacement licenses	Log in to the Infoblox Support Center, enter the old appliance serial number (Existing) and new appliance serial number (New), and generate the new license keys.
+1.5	Install licenses on the new appliance	Through the new appliance's console or Grid Manager (if it can temporarily join another network), install the new license keys. Once successful, the old appliance will be marked as license-invalid.
+Phase Two: Taking the Old Appliance Offline and Bringing the New Appliance Online
+Step	Action	Key Points
+2.1	Remove the old appliance from the Grid	In Grid Manager, navigate to Grid → Grid Manager → Members, select the old 1526 member, and click Delete to remove it from the Grid.
+2.2	Shut down the old appliance	Power off the old 1526 virtual machine and disconnect its virtual network adapter. This is a critical step to avoid IP conflicts.
+2.3	Configure the new appliance's network	Through the new 1425's console, use the set network command to configure the original IP address, mask, gateway, and VLAN as needed.
+2.4	Verify connectivity to Grid Master	From the new appliance console, use the ping command to test connectivity to the Grid Master VIP.
+2.5	Join the Grid	Run the set membership command, enter Grid Master IP, Grid Name, Shared Secret, and after confirmation, wait for the appliance to restart and join.
+Phase Three: Verification and Cleanup
+Step	Action	Key Points
+3.1	Verify member status	In Grid Manager, navigate to Grid → Grid Manager → Members, confirm that the new 1425 member status is Running, and the DHCP service is operating normally.
+3.2	Verify license status	Navigate to the Grid → Licenses tab and confirm that the new hardware ID has a valid license and there are no errors.
+3.3	Verify DHCP service	Check the DHCP lease distribution for the relevant network, or have a client attempt to obtain/renew an IP to confirm the service is normal.
+3.4	Clean up the old virtual machine	After confirming everything is normal, delete the old 1526 virtual machine from the hypervisor.
+Special Reminder: If the Old Appliance is in an HA Pair
+If the 1526 you are replacing is one node of a DHCP HA pair, do not shut down the old node directly without confirming the HA status. You need to first check in Grid Manager whether that HA pair's failover status is normal, ensure the peer node can take over all DHCP requests, and then proceed with the replacement. After replacement, you may need to reconfigure the peer destination address in the HA configuration.
