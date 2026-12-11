@@ -37,9 +37,27 @@ APP_TITLE = "INFOBLOX DIG AUTOMATION By Suraj Joshi"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 COMMANDS_FILE = os.path.join(BASE_DIR, "commands.txt")
 OUTPUT_DIR = os.path.join(BASE_DIR, "output")
-SERVER_PROFILES_FILE = os.path.join(BASE_DIR, "server_profiles.json")
-UI_PREFERENCES_FILE = os.path.join(BASE_DIR, "ui_preferences.json")
-RESOLVER_HISTORY_FILE = os.path.join(BASE_DIR, "resolver_ip_history.json")
+
+# Persistent user data folder (safe for PyInstaller one-file EXE deployments).
+APP_DATA_DIR = os.path.join(
+    os.environ.get("LOCALAPPDATA", os.path.expanduser("~")),
+    "Infoblox_DIG_Automation"
+)
+os.makedirs(APP_DATA_DIR, exist_ok=True)
+
+SERVER_PROFILES_FILE = os.path.join(APP_DATA_DIR, "server_profiles.json")
+UI_PREFERENCES_FILE = os.path.join(APP_DATA_DIR, "ui_preferences.json")
+RESOLVER_HISTORY_FILE = os.path.join(APP_DATA_DIR, "resolver_ip_history.json")
+
+# Migrate existing JSON files from the old script/EXE directory if present.
+for _json_name in ("server_profiles.json", "ui_preferences.json", "resolver_ip_history.json"):
+    _old_json = os.path.join(BASE_DIR, _json_name)
+    _new_json = os.path.join(APP_DATA_DIR, _json_name)
+    if os.path.isfile(_old_json) and not os.path.exists(_new_json):
+        try:
+            shutil.copy2(_old_json, _new_json)
+        except OSError:
+            pass
 
 
 
@@ -1941,6 +1959,20 @@ class InfobloxDigApp:
             command=self.open_output
         )
         self.open_button.pack(fill="x", pady=3)
+
+        self.open_data_button = ctk.CTkButton(
+            bottom,
+            text="📂   Open Data Folder",
+            height=38,
+            corner_radius=10,
+            fg_color=COLOR_SURFACE_ALT,
+            hover_color=COLOR_SURFACE_HOVER,
+            text_color=COLOR_TEXT,
+            font=font(11, "bold"),
+            anchor="w",
+            command=self.open_data_folder
+        )
+        self.open_data_button.pack(fill="x", pady=3)
 
 
 
@@ -7410,6 +7442,17 @@ class InfobloxDigApp:
         folder = self.output_entry.get().strip() or OUTPUT_DIR
         if not os.path.exists(folder):
             os.makedirs(folder, exist_ok=True)
+        if os.name == "nt":
+            os.startfile(folder)
+        elif platform.system() == "Darwin":
+            subprocess.Popen(["open", folder])
+        else:
+            subprocess.Popen(["xdg-open", folder])
+
+
+    def open_data_folder(self):
+        folder = APP_DATA_DIR
+        os.makedirs(folder, exist_ok=True)
         if os.name == "nt":
             os.startfile(folder)
         elif platform.system() == "Darwin":
