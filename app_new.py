@@ -262,6 +262,7 @@ ACTIVE_SSH_CHANNELS = set()
 # Color palette (dark modern theme)
 COLOR_BG            = "#0b0f14"   # app background
 COLOR_SURFACE       = "#131a22"   # card surface
+COLOR_INPUT         = COLOR_SURFACE   # input field background
 COLOR_SURFACE_ALT   = "#1c2530"   # elevated surface
 COLOR_SURFACE_HOVER = "#232e3b"   # hover surface
 COLOR_BORDER        = "#2a3542"   # subtle border
