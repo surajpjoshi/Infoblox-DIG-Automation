@@ -1279,6 +1279,21 @@ def create_excel_result(commands, step1_output, step3_output, unsuccessful, serv
 
 
 
+def open_excel_file(file_path):
+    """Open a newly generated Excel report in the user's default spreadsheet app."""
+    if not file_path or not os.path.isfile(file_path):
+        return
+    try:
+        if os.name == "nt":
+            os.startfile(file_path)
+        elif platform.system() == "Darwin":
+            subprocess.Popen(["open", file_path])
+        else:
+            subprocess.Popen(["xdg-open", file_path])
+    except Exception as error:
+        print(f"Unable to auto-open Excel report {file_path}: {error}")
+
+
 # ============================================================
 # DIG EXCEL REPORT COMPARISON
 # ============================================================
@@ -5546,6 +5561,7 @@ class InfobloxDigApp:
                 tag=output_tag
             )
             self.log(f"Excel saved: {self.last_excel}")
+            open_excel_file(self.last_excel)
             self.root.after(0, lambda: self.excel_pill.set_status("Created", COLOR_SUCCESS))
 
 
@@ -5884,6 +5900,7 @@ class InfobloxDigApp:
             tag=self.get_output_tag()
         )
         self.log(f"[FAST] Combined Excel saved: {self.last_excel}")
+        open_excel_file(self.last_excel)
         self.root.after(0, lambda: self.excel_pill.set_status("Created", COLOR_SUCCESS))
 
 
