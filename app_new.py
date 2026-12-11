@@ -3915,7 +3915,10 @@ class InfobloxDigApp:
             except ValueError:
                 raise Exception(f"Invalid resolver IP address: {resolver_ip}")
         # Save only after every entered IP passes validation.
-        self.save_resolver_ip_history(resolver_ips)
+        # Keep the exact multi-IP entry as one history item as well as
+        # each individual resolver IP, so either form can be reused.
+        history_items = [raw_ips] + resolver_ips
+        self.save_resolver_ip_history(history_items)
         expanded = []
         for command in commands:
             parts = normalize_command(command).split()
