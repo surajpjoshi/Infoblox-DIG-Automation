@@ -39,6 +39,7 @@ COMMANDS_FILE = os.path.join(BASE_DIR, "commands.txt")
 OUTPUT_DIR = os.path.join(BASE_DIR, "output")
 SERVER_PROFILES_FILE = os.path.join(BASE_DIR, "server_profiles.json")
 UI_PREFERENCES_FILE = os.path.join(BASE_DIR, "ui_preferences.json")
+RESOLVER_HISTORY_FILE = os.path.join(BASE_DIR, "resolver_ip_history.json")
 
 
 
@@ -2379,7 +2380,15 @@ class InfobloxDigApp:
             input_card, text="DIG Resolver IP(s)",
             font=font(10), text_color=COLOR_TEXT_MUTED, anchor="w"
         ).grid(row=4, column=0, padx=(18, 10), pady=4, sticky="w")
-        self.dig_resolver_ips_entry = self._entry(input_card)
+        # Additive: keep previously used resolver IPs available from a dropdown.
+        self.dig_resolver_ips_entry = ctk.CTkComboBox(
+            input_card, values=self.load_resolver_ip_history(),
+            height=38, corner_radius=10, font=font(11),
+            fg_color=COLOR_INPUT, border_color=COLOR_BORDER,
+            button_color=COLOR_SURFACE_ALT, button_hover_color=COLOR_SURFACE_HOVER,
+            text_color=COLOR_TEXT, dropdown_fg_color=COLOR_SURFACE,
+            dropdown_text_color=COLOR_TEXT
+        )
         self.dig_resolver_ips_entry.grid(row=4, column=1, padx=(0, 10), pady=4, sticky="ew")
         ctk.CTkLabel(
             input_card, text="Comma-separated; blank = current behavior",
@@ -3865,6 +3874,33 @@ class InfobloxDigApp:
     # ========================================================
     # EFFECTIVE COMMAND INPUT
     # ========================================================
+    def load_resolver_ip_history(self):
+        """Load previously entered resolver IPs for the editable dropdown."""
+        try:
+            with open(RESOLVER_HISTORY_FILE, "r", encoding="utf-8") as history_file:
+                data = json.load(history_file)
+            if isinstance(data, list):
+                return [str(item) for item in data if item]
+        except Exception:
+            pass
+        return []
+
+    def save_resolver_ip_history(self, resolver_ips):
+        """Persist resolver IPs, newest additions first, without duplicates."""
+        try:
+            existing = self.load_resolver_ip_history()
+            merged = []
+            for item in list(resolver_ips) + existing:
+                item = str(item).strip()
+                if item and item not in merged:
+                    merged.append(item)
+            with open(RESOLVER_HISTORY_FILE, "w", encoding="utf-8") as history_file:
+                json.dump(merged[:50], history_file, indent=2)
+            if hasattr(self.dig_resolver_ips_entry, "configure"):
+                self.dig_resolver_ips_entry.configure(values=merged[:50])
+        except Exception as exc:
+            self.log(f"[RESOLVER HISTORY] Could not save resolver IP history: {exc}")
+
     def apply_custom_resolver_ips(self, commands):
         """Add one DIG command per supplied resolver IP and input domain."""
         raw_ips = getattr(self, "dig_resolver_ips_entry", None)
@@ -3877,6 +3913,8 @@ class InfobloxDigApp:
                 ipaddress.ip_address(resolver_ip)
             except ValueError:
                 raise Exception(f"Invalid resolver IP address: {resolver_ip}")
+        # Save only after every entered IP passes validation.
+        self.save_resolver_ip_history(resolver_ips)
         expanded = []
         for command in commands:
             parts = normalize_command(command).split()
@@ -5122,7 +5160,7 @@ class InfobloxDigApp:
             self.live_output_window.geometry("1100x650")
             self.live_output_window.minsize(700, 400)
             self.live_output_window.configure(fg_color=COLOR_BG)
-            self.live_output_window.grid_rowconfigure(1, weight=1)
+            self.live_output_window.grid_rowconfigure(2, weight=1)
             self.live_output_window.grid_columnconfigure(0, weight=1)
 
 
@@ -5153,6 +5191,21 @@ class InfobloxDigApp:
 
 
 
+            search_bar = ctk.CTkFrame(self.live_output_window, fg_color=COLOR_SURFACE, corner_radius=10)
+            search_bar.grid(row=1, column=0, sticky="ew", padx=14, pady=(0, 7))
+            search_bar.grid_columnconfigure(0, weight=1)
+            self.live_output_search_entry = ctk.CTkEntry(
+                search_bar, placeholder_text="Search live output...", height=34,
+                fg_color=COLOR_INPUT, border_color=COLOR_BORDER, text_color=COLOR_TEXT
+            )
+            self.live_output_search_entry.grid(row=0, column=0, sticky="ew", padx=(10, 6), pady=8)
+            ctk.CTkButton(
+                search_bar, text="Search", width=90, height=34,
+                fg_color=COLOR_ACCENT, hover_color=COLOR_ACCENT_HOVER,
+                text_color=COLOR_TEXT, command=self.search_live_output
+            ).grid(row=0, column=1, padx=(0, 10), pady=8)
+            self.live_output_search_entry.bind("<Return>", lambda event: self.search_live_output())
+
             self.console = ctk.CTkTextbox(
                 self.live_output_window,
                 font=mono_font(12),
@@ -5163,7 +5216,7 @@ class InfobloxDigApp:
                 text_color="#c9d1d9",
                 wrap="none"
             )
-            self.console.grid(row=1, column=0, sticky="nsew", padx=14, pady=(0, 14))
+            self.console.grid(row=2, column=0, sticky="nsew", padx=14, pady=(0, 14))
 
 
 
@@ -5200,6 +5253,12 @@ class InfobloxDigApp:
                 tk.Label(header, text="LIVE DIG OUTPUT", bg=COLOR_SURFACE,
                          fg=COLOR_TEXT, font=(FONT_FAMILY, 12, "bold")).pack(side="left", padx=12, pady=10)
                 tk.Button(header, text="Clear", command=self.clear_live_output).pack(side="right", padx=12, pady=8)
+                search_bar = tk.Frame(self.live_output_window, bg=COLOR_SURFACE)
+                search_bar.pack(fill="x", padx=12, pady=(0, 6))
+                self.live_output_search_entry = tk.Entry(search_bar)
+                self.live_output_search_entry.pack(side="left", fill="x", expand=True, padx=6, pady=6)
+                tk.Button(search_bar, text="Search", command=self.search_live_output).pack(side="right", padx=6, pady=6)
+                self.live_output_search_entry.bind("<Return>", lambda event: self.search_live_output())
                 self.console = tk.Text(self.live_output_window, bg="#0a0e14", fg="#c9d1d9",
                                        insertbackground=COLOR_TEXT, font=(FONT_MONO, 10), wrap="none")
                 self.console.pack(fill="both", expand=True, padx=12, pady=(0, 12))
@@ -5249,6 +5308,33 @@ class InfobloxDigApp:
 
 
 
+
+    def search_live_output(self):
+        """Find and highlight the first case-insensitive match in Live Output."""
+        try:
+            if self.console is None or not hasattr(self, "live_output_search_entry"):
+                return
+            query = self.live_output_search_entry.get().strip()
+            if not query:
+                return
+            self.console.tag_remove("live_search_match", "1.0", "end")
+            start_at = getattr(self, "live_output_search_position", "1.0")
+            match = self.console.search(query, start_at, stopindex="end", nocase=True)
+            if not match:
+                match = self.console.search(query, "1.0", stopindex="end", nocase=True)
+            if match:
+                end_at = f"{match}+{len(query)}c"
+                self.console.tag_add("live_search_match", match, end_at)
+                try:
+                    self.console.tag_config("live_search_match", background="#e6b800", foreground="#111111")
+                except Exception:
+                    pass
+                self.console.see(match)
+                self.live_output_search_position = end_at
+            else:
+                self.live_output_search_position = "1.0"
+        except Exception as exc:
+            self.log(f"[LIVE OUTPUT SEARCH] Search failed: {exc}")
 
     def close_live_output(self):
         try:
