@@ -6438,6 +6438,9 @@ class InfobloxDigApp:
 
             try:
                 commands = self.get_effective_commands()
+                # Apply Custom DNS Resolver IP(s) to Multi-Infoblox Test too,
+                # matching the behavior of the single-server RUN ALL STEPS flow.
+                commands = self.apply_custom_resolver_ips(commands)
             except Exception as exc:
                 messagebox.showerror("Multi-Infoblox Test", str(exc))
                 return
