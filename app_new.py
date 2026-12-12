@@ -762,10 +762,10 @@ def execute_ssh(
 
 
 
-        def emit_command_event(event, command, status=None, started=None, ended=None):
+        def emit_command_event(event, command, status=None, started=None, ended=None, command_output=None):
             if command_callback:
                 try:
-                    command_callback(event, server, command, status, started, ended)
+                    command_callback(event, server, command, status, started, ended, command_output)
                 except Exception:
                     pass
 
@@ -815,7 +815,7 @@ def execute_ssh(
                     command_finished_at = time.time()
                     emit_command_event(
                         "complete", command_text, command_status,
-                        current_command_started, command_finished_at
+                        current_command_started, command_finished_at, command_output
                     )
                     current_command_index = None
                 if STOP_DIG_EVENT.is_set():
@@ -941,7 +941,7 @@ def execute_on_existing_session(channel, commands, log_callback, progress_callba
                     try:
                         command_callback(
                             "complete", server, commands[current_command_index], command_status,
-                            current_command_started, time.time()
+                            current_command_started, time.time(), output[current_output_start:]
                         )
                     except Exception:
                         pass
@@ -1067,6 +1067,37 @@ def parse_step3_statuses(step3_output, unsuccessful_commands):
 
 
 
+
+
+def extract_a_record_and_soa(output):
+    """Extract A and SOA answer details from a DIG response for reporting only."""
+    text = clean_terminal_text(output or "")
+    a_records = []
+    soa_records = []
+    in_answer_section = False
+
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            in_answer_section = False
+            continue
+        if "ANSWER SECTION:" in stripped.upper():
+            in_answer_section = True
+            continue
+        if "SECTION:" in stripped.upper():
+            in_answer_section = False
+            continue
+        if not in_answer_section:
+            continue
+
+        fields = stripped.split()
+        if len(fields) >= 5 and fields[3].upper() == "A":
+            a_records.append(" ".join(fields))
+        elif len(fields) >= 5 and fields[3].upper() == "SOA":
+            soa_records.append(" ".join(fields))
+
+    return ("; ".join(a_records) if a_records else "Not received",
+            "; ".join(soa_records) if soa_records else "Not received")
 
 
 def parse_actual_results(step_output):
@@ -1235,7 +1266,7 @@ def create_excel_result(commands, step1_output, step3_output, unsuccessful, serv
     wb = Workbook()
     ws = wb.active
     ws.title = "Results"
-    ws.append(["Server / IP", "Command", "Status"])
+    ws.append(["Server / IP", "Command", "Status", "A Record", "SOA"])
     for cell in ws[1]:
         cell.font = Font(bold=True, color="FFFFFF")
         cell.fill = PatternFill("solid", fgColor="1F4E78")
@@ -1250,7 +1281,17 @@ def create_excel_result(commands, step1_output, step3_output, unsuccessful, serv
             step1 = step1_results.get(key)
             final_status = step1["status"] if step1 else "NO RESULT"
         final_rows.append((clean_command, final_status))
-        ws.append([server, clean_command, final_status])
+        response_output = step1_results.get(key, {}).get("output", "")
+        retry_blocks = parse_dig_blocks(step3_output or "") if key in step3_by_key else []
+        retry_output = next(
+            (block_output for retry_command, block_output in retry_blocks
+             if command_key(retry_command) == key),
+            ""
+        )
+        if retry_output:
+            response_output = retry_output
+        a_record, soa_record = extract_a_record_and_soa(response_output)
+        ws.append([server, clean_command, final_status, a_record, soa_record])
     summary = wb.create_sheet("Summary")
     summary["A1"] = "INFOBLOX DIG SUMMARY"
     summary["A1"].font = Font(bold=True, size=14)
@@ -1285,8 +1326,11 @@ def create_excel_result(commands, step1_output, step3_output, unsuccessful, serv
             summary.cell(row=row, column=1, value=status)
             summary.cell(row=row, column=2, value=count)
             row += 1
-    ws.column_dimensions["A"].width = 55
-    ws.column_dimensions["B"].width = 28
+    ws.column_dimensions["A"].width = 25
+    ws.column_dimensions["B"].width = 55
+    ws.column_dimensions["C"].width = 24
+    ws.column_dimensions["D"].width = 45
+    ws.column_dimensions["E"].width = 65
     summary.column_dimensions["A"].width = 35
     summary.column_dimensions["B"].width = 15
     wb.save(excel_file)
@@ -4653,6 +4697,8 @@ class InfobloxDigApp:
                     "start": "",
                     "end": "",
                     "duration": "",
+                    "a_record": "—",
+                    "soa": "—",
                     "started_ts": None,
                     "ended_ts": None,
                 })
@@ -4775,14 +4821,15 @@ class InfobloxDigApp:
             table_frame.grid(row=3, column=0, sticky="nsew", padx=14, pady=(0, 14))
             table_frame.grid_columnconfigure(0, weight=1)
             table_frame.grid_rowconfigure(0, weight=1)
-            columns = ("server", "domain", "status", "start", "end", "duration", "command")
+            columns = ("server", "domain", "status", "a_record", "soa", "start", "end", "duration", "command")
             tree = ttk.Treeview(table_frame, columns=columns, show="headings", height=18)
             self.dig_monitor_tree = tree
             labels = {"server": "Server", "domain": "Domain / Query", "status": "Status",
+                      "a_record": "A Record", "soa": "SOA",
                       "start": "Start Time", "end": "End Time", "duration": "Duration",
                       "command": "DIG Command"}
-            widths = {"server": 160, "domain": 180, "status": 150, "start": 145,
-                      "end": 145, "duration": 95, "command": 420}
+            widths = {"server": 150, "domain": 180, "status": 130, "a_record": 180,
+                      "soa": 320, "start": 125, "end": 125, "duration": 95, "command": 360}
             for col in columns:
                 tree.heading(col, text=labels[col])
                 tree.column(col, width=widths[col], minwidth=80,
@@ -4812,8 +4859,8 @@ class InfobloxDigApp:
                 rows = list(self.dig_monitor_rows)
             for row in rows:
                 tree.insert("", "end", iid=row["id"], values=(
-                    row["server"], row["domain"], row["status"], row["start"],
-                    row["end"], row["duration"], row["command"]
+                    row["server"], row["domain"], row["status"], row["a_record"], row["soa"],
+                    row["start"], row["end"], row["duration"], row["command"]
                 ), tags=("pending",))
             win.protocol("WM_DELETE_WINDOW", win.withdraw)
             # Ensure this monitor is visible when launched from FQDN Search Action.
@@ -4880,13 +4927,13 @@ class InfobloxDigApp:
                 exists = self.dig_monitor_tree.exists(row["id"])
                 if visible and not exists:
                     self.dig_monitor_tree.insert("", "end", iid=row["id"], values=(
-                        row["server"], row["domain"], row["status"], row["start"],
-                        row["end"], row["duration"], row["command"]),
+                        row["server"], row["domain"], row["status"], row["a_record"], row["soa"],
+                        row["start"], row["end"], row["duration"], row["command"]),
                         tags=(self._monitor_status_tag(status),))
                 elif visible:
                     self.dig_monitor_tree.item(row["id"], values=(
-                        row["server"], row["domain"], row["status"], row["start"],
-                        row["end"], row["duration"], row["command"]),
+                        row["server"], row["domain"], row["status"], row["a_record"], row["soa"],
+                        row["start"], row["end"], row["duration"], row["command"]),
                         tags=(self._monitor_status_tag(status),))
                 elif exists:
                     self.dig_monitor_tree.delete(row["id"])
@@ -5002,7 +5049,7 @@ class InfobloxDigApp:
 
 
 
-    def _monitor_command_event(self, event, server, command, status=None, started=None, ended=None):
+    def _monitor_command_event(self, event, server, command, status=None, started=None, ended=None, command_output=None):
         """Thread-safe callback from SSH execution; updates monitor only."""
         target = normalize_command(command)
         row_to_update = None
@@ -5030,6 +5077,9 @@ class InfobloxDigApp:
                     row_to_update = next((row for row in matches if row["status"] == "PENDING"), None)
                 if row_to_update is not None:
                     row_to_update["status"] = str(status or "NO RESULT").upper()
+                    a_record, soa_record = extract_a_record_and_soa(command_output or "")
+                    row_to_update["a_record"] = a_record
+                    row_to_update["soa"] = soa_record
                     row_to_update["ended_ts"] = ended or time.time()
                     row_to_update["end"] = datetime.datetime.fromtimestamp(
                         row_to_update["ended_ts"]).strftime("%H:%M:%S")
@@ -5056,8 +5106,8 @@ class InfobloxDigApp:
                 return
             status = row["status"]
             tag = self._monitor_status_tag(status)
-            values = (row["server"], row["domain"], status, row["start"], row["end"],
-                      row["duration"], row["command"])
+            values = (row["server"], row["domain"], status, row["a_record"], row["soa"],
+                      row["start"], row["end"], row["duration"], row["command"])
             if self.dig_monitor_tree.exists(row_id):
                 self.dig_monitor_tree.item(row_id, values=values, tags=(tag,))
         except Exception:
@@ -5165,10 +5215,11 @@ class InfobloxDigApp:
                 rows = [row.copy() for row in self.dig_monitor_rows]
             with open(path, "w", newline="", encoding="utf-8-sig") as file:
                 writer = csv.writer(file)
-                writer.writerow(["Server", "Domain / Query", "Status", "Start Time", "End Time", "Duration", "DIG Command"])
+                writer.writerow(["Server", "Domain / Query", "Status", "A Record", "SOA",
+                                 "Start Time", "End Time", "Duration", "DIG Command"])
                 for row in rows:
-                    writer.writerow([row["server"], row["domain"], row["status"], row["start"],
-                                     row["end"], row["duration"], row["command"]])
+                    writer.writerow([row["server"], row["domain"], row["status"], row["a_record"],
+                                     row["soa"], row["start"], row["end"], row["duration"], row["command"]])
             messagebox.showinfo("Export complete", f"Live DIG results exported to:\n{path}",
                                 parent=self.dig_monitor_window)
         except Exception as exc:
