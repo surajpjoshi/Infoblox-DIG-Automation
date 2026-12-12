@@ -1070,30 +1070,39 @@ def parse_step3_statuses(step3_output, unsuccessful_commands):
 
 
 def extract_a_record_and_soa(output):
-    """Extract A and SOA answer details from a DIG response for reporting only."""
+    """Extract A records and SOA records from DIG answer/authority sections."""
     text = clean_terminal_text(output or "")
     a_records = []
     soa_records = []
-    in_answer_section = False
+    current_section = None
 
     for line in text.splitlines():
         stripped = line.strip()
         if not stripped:
-            in_answer_section = False
             continue
-        if "ANSWER SECTION:" in stripped.upper():
-            in_answer_section = True
+
+        upper_line = stripped.upper()
+        if "ANSWER SECTION:" in upper_line:
+            current_section = "ANSWER"
             continue
-        if "SECTION:" in stripped.upper():
-            in_answer_section = False
+        if "AUTHORITY SECTION:" in upper_line:
+            current_section = "AUTHORITY"
             continue
-        if not in_answer_section:
+        if "ADDITIONAL SECTION:" in upper_line:
+            current_section = "ADDITIONAL"
+            continue
+        if "QUESTION SECTION:" in upper_line:
+            current_section = "QUESTION"
+            continue
+
+        if current_section not in ("ANSWER", "AUTHORITY"):
             continue
 
         fields = stripped.split()
-        if len(fields) >= 5 and fields[3].upper() == "A":
+        if len(fields) >= 5 and fields[3].upper() == "A" and current_section == "ANSWER":
             a_records.append(" ".join(fields))
         elif len(fields) >= 5 and fields[3].upper() == "SOA":
+            # SOA may be returned in ANSWER or AUTHORITY depending on the query.
             soa_records.append(" ".join(fields))
 
     return ("; ".join(a_records) if a_records else "Not received",
