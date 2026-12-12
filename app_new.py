@@ -1262,16 +1262,20 @@ def create_excel_result(commands, step1_output, step3_output, unsuccessful, serv
     tag_part = f"_{safe_tag}" if safe_tag else ""
     excel_file = os.path.join(OUTPUT_DIR, f"infoblox_dig_report{tag_part}_{timestamp}.xlsx")
     step1_results = parse_actual_results(step1_output)
-    step3_statuses = parse_step3_statuses(step3_output, unsuccessful)
+    # Build retry statuses from each command's own DIG response block.
+    # The old positional parser could associate a status line with the wrong
+    # command when the retry output contained extra/missing status lines.
+    step3_results = parse_actual_results(step3_output)
+    step3_by_key = {
+        key: result["status"]
+        for key, result in step3_results.items()
+    }
     print("\n========== STEP 3 PARSED STATUS ==========")
-    for i, command in enumerate(unsuccessful):
-        status = step3_statuses[i] if i < len(step3_statuses) else "NO RESULT"
+    for command in unsuccessful:
+        key = command_key(command)
+        status = step3_by_key.get(key, "NO RESULT")
         print(f"{normalize_command(command)}  =>  {status}")
     print("==========================================\n")
-    step3_by_key = {}
-    for i, command in enumerate(unsuccessful):
-        if i < len(step3_statuses):
-            step3_by_key[command_key(command)] = step3_statuses[i]
     wb = Workbook()
     ws = wb.active
     ws.title = "Results"
