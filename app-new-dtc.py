@@ -2397,7 +2397,7 @@ class InfobloxDigApp:
             self.log(f"[Test DTC] Using existing execute_ssh() login/execution workflow: client={server}, username={username}, profile={client_label}, auth={auth}")
             # Use the same interactive SSH login and Infoblox CLI execution helper as the main DIG tool.
             if not re.fullmatch(r"(?:\d{1,3}\.){3}\d{1,3}",member):
-                resolve_cmd=f"dig +short {shlex_quote(member)} A"
+                resolve_cmd=f"dig {shlex_quote(member)} A +short"
                 dtc_log(f"Resolving Member hostname using selected Client: {resolve_cmd}")
                 host_result=execute_ssh(server,username,port,auth,password,key_file,key_pass,[resolve_cmd],dtc_log)
                 ips=[]
@@ -5102,15 +5102,13 @@ class InfobloxDigApp:
             table_frame.grid(row=3, column=0, sticky="nsew", padx=14, pady=(0, 14))
             table_frame.grid_columnconfigure(0, weight=1)
             table_frame.grid_rowconfigure(0, weight=1)
-            columns = ("server", "domain", "status", "a_record", "soa", "start", "end", "duration", "command")
+            columns = ("server", "domain", "status", "a_record", "soa", "command")
             tree = ttk.Treeview(table_frame, columns=columns, show="headings", height=18)
             self.dig_monitor_tree = tree
             labels = {"server": "Server", "domain": "Domain / Query", "status": "Status",
-                      "a_record": "A Record", "soa": "SOA",
-                      "start": "Start Time", "end": "End Time", "duration": "Duration",
-                      "command": "DIG Command"}
+                      "a_record": "A Record", "soa": "SOA", "command": "DIG Command"}
             widths = {"server": 150, "domain": 180, "status": 130, "a_record": 180,
-                      "soa": 320, "start": 125, "end": 125, "duration": 95, "command": 360}
+                      "soa": 320, "command": 360}
             for col in columns:
                 tree.heading(col, text=labels[col])
                 tree.column(col, width=widths[col], minwidth=80,
@@ -5208,13 +5206,11 @@ class InfobloxDigApp:
                 exists = self.dig_monitor_tree.exists(row["id"])
                 if visible and not exists:
                     self.dig_monitor_tree.insert("", "end", iid=row["id"], values=(
-                        row["server"], row["domain"], row["status"], row["a_record"], row["soa"],
-                        row["start"], row["end"], row["duration"], row["command"]),
+                        row["server"], row["domain"], row["status"], row["a_record"], row["soa"], row["command"]),
                         tags=(self._monitor_status_tag(status),))
                 elif visible:
                     self.dig_monitor_tree.item(row["id"], values=(
-                        row["server"], row["domain"], row["status"], row["a_record"], row["soa"],
-                        row["start"], row["end"], row["duration"], row["command"]),
+                        row["server"], row["domain"], row["status"], row["a_record"], row["soa"], row["command"]),
                         tags=(self._monitor_status_tag(status),))
                 elif exists:
                     self.dig_monitor_tree.delete(row["id"])
@@ -5387,8 +5383,7 @@ class InfobloxDigApp:
                 return
             status = row["status"]
             tag = self._monitor_status_tag(status)
-            values = (row["server"], row["domain"], status, row["a_record"], row["soa"],
-                      row["start"], row["end"], row["duration"], row["command"])
+            values = (row["server"], row["domain"], status, row["a_record"], row["soa"], row["command"])
             if self.dig_monitor_tree.exists(row_id):
                 self.dig_monitor_tree.item(row_id, values=values, tags=(tag,))
         except Exception:
