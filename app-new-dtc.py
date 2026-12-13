@@ -2428,9 +2428,19 @@ class InfobloxDigApp:
         def run_region(region,profile,member,label,password,offset):
             server=str(profile.get("server","")); username=str(profile.get("username","")); port=str(profile.get("port","22") or "22")
             auth=str(profile.get("authentication","Password")); key_file=str(profile.get("key_file","")); key_pass=str(profile.get("key_passphrase","")); resolver=member
-            def log_cb(msg):
-                self.log(f"[Test DTC][{region}][SSH] {msg}")
-                safe=f"[{region}] {msg}\n"; self.root.after(0,lambda m=safe:self.dtc_live_text.insert("end",m)); self.root.after(0,lambda:self.dtc_live_text.see("end"))
+            # Match the callback contract used by the working v19 execute_ssh() flow.
+            # execute_ssh() sends raw terminal output with log_callback(data, raw=True).
+            def log_cb(msg, raw=False):
+                try:
+                    self.log(f"[Test DTC][{region}][SSH] {msg}")
+                    # Keep raw terminal chunks in the application log, but avoid flooding
+                    # the readable live execution panel with shell/prompt control output.
+                    if not raw:
+                        safe=f"[{region}] {msg}\n"
+                        self.root.after(0,lambda m=safe:self.dtc_live_text.insert("end",m))
+                        self.root.after(0,lambda:self.dtc_live_text.see("end"))
+                except Exception:
+                    pass
             try:
                 self.dtc_flow_update(region,label,member,query,record,"RUNNING","Waiting for DNS result","Waiting for DNS result","SSH login / query execution")
                 self.root.after(0,lambda r=region,s=server:self.dtc_live_text.insert("end",f"\n=== {r}: SSH login to {s} starting ===\n"))
