@@ -2315,6 +2315,21 @@ class InfobloxDigApp:
         client_label=self.dtc_client_var.get(); self.dtc_save_history(query,member,client_label)
         self.dtc_start_button.configure(state="disabled"); self.dtc_status_label.configure(text="Running...")
         self.dtc_live_text.delete("1.0","end")
+        # Reuse the application's existing Live Output and Live DIG Execution windows
+        # for Test DTC visibility, without forcing either window to the foreground.
+        try:
+            self.open_live_output()
+            if self.live_output_window is not None and self.live_output_window.winfo_exists():
+                self.live_output_window.lower()
+        except Exception:
+            pass
+        try:
+            dtc_commands=[(f"Test DTC | {client_label}", f"dig @{member} {shlex_quote(query)} {record} [Query {idx}/{count}]") for idx in range(1,count+1)]
+            self._monitor_begin(dtc_commands, title="Test DTC — Live DIG Execution")
+            self.root.after(150, lambda: self.dig_monitor_window.lower() if self.dig_monitor_window is not None and self.dig_monitor_window.winfo_exists() else None)
+        except Exception as monitor_exc:
+            self.log(f"[Test DTC] Unable to initialize live execution monitor: {monitor_exc}")
+        self.log(f"[Test DTC] Starting run from client profile {client_label} ({server}); query={query}, type={record}, count={count}, member={member}")
         threading.Thread(target=self._dtc_worker,args=(server,username,port,auth,password,key_file,key_pass,query,record,count,member,client_label),daemon=True).start()
 
     def _dtc_worker(self,server,username,port,auth,password,key_file,key_pass,query,record,count,member,client_label):
@@ -2322,10 +2337,14 @@ class InfobloxDigApp:
         try:
             self.root.after(0,lambda:self.dtc_live_text.insert("end",f"Connecting to Client {server} ({client_label})...\n"))
             client=paramiko.SSHClient(); client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+            self.log(f"[Test DTC] SSH login starting: client={server}, username={username}, profile={client_label}")
+            self.root.after(0,lambda:self.dtc_live_text.insert("end",f"SSH login starting: {server} ({username})\n"))
             if auth=="Password": client.connect(hostname=server,port=int(port),username=username,password=password,timeout=20,banner_timeout=20,auth_timeout=20,look_for_keys=False,allow_agent=False)
             else:
                 private_key,temp_dir=load_private_key(key_file,key_pass)
                 client.connect(hostname=server,port=int(port),username=username,pkey=private_key,timeout=20,banner_timeout=20,auth_timeout=20,look_for_keys=False,allow_agent=False)
+            self.log(f"[Test DTC] SSH login successful: client={server}, profile={client_label}")
+            self.root.after(0,lambda:self.dtc_live_text.insert("end",f"SSH login successful: {server}\n"))
             if not re.fullmatch(r"(?:\d{1,3}\.){3}\d{1,3}",member):
                 cmd=f"dig +short {shlex_quote(member)} A"
                 _,stdout,stderr=client.exec_command(cmd,timeout=25); host_result=stdout.read().decode(errors="replace").strip()
@@ -2338,15 +2357,39 @@ class InfobloxDigApp:
                 self.root.after(0,lambda r=resolver:self.dtc_live_text.insert("end",f"Member hostname {member} resolved to {r}\n"))
             for idx in range(1,count+1):
                 command=f"dig @{resolver} {shlex_quote(query)} {record}"
+                self.log(f"[Test DTC] Query {idx}/{count} running on client {server}: {command}")
+                try:
+                    with self.dig_monitor_lock:
+                        if idx-1 < len(self.dig_monitor_rows):
+                            self.dig_monitor_rows[idx-1]["status"]="RUNNING"
+                            self.dig_monitor_rows[idx-1]["start"]=datetime.datetime.now().strftime("%H:%M:%S")
+                            self.dig_monitor_rows[idx-1]["started_ts"]=time.time()
+                    self.root.after(0,self._monitor_refresh)
+                except Exception: pass
                 started=time.time(); _,stdout,stderr=client.exec_command(command,timeout=30)
                 output=stdout.read().decode("utf-8",errors="replace"); err=stderr.read().decode("utf-8",errors="replace"); elapsed=round((time.time()-started)*1000,2)
                 status=detect_actual_dns_status(output) or "UNKNOWN"
                 a_record,soa=extract_a_record_and_soa(output)
                 rows.append([idx,client_label,server,member,resolver,query,record,command,status,a_record,soa,elapsed,output or err])
+                try:
+                    with self.dig_monitor_lock:
+                        if idx-1 < len(self.dig_monitor_rows):
+                            monitor_row=self.dig_monitor_rows[idx-1]
+                            monitor_row["status"]=status
+                            monitor_row["a_record"]=a_record
+                            monitor_row["soa"]=soa
+                            monitor_row["end"]=datetime.datetime.now().strftime("%H:%M:%S")
+                            monitor_row["duration"]=f"{elapsed} ms"
+                            monitor_row["ended_ts"]=time.time()
+                            monitor_row["command"]=normalize_command(command)
+                    self.root.after(0,self._monitor_refresh)
+                except Exception: pass
+                self.log(f"[Test DTC] Query {idx}/{count} completed: status={status}, elapsed={elapsed} ms, A={a_record}, SOA={soa}")
                 display=f"[{idx}/{count}] {command}\nStatus: {status} | Query time: {elapsed} ms\nA Record: {a_record}\nSOA: {soa}\n{output.strip() or err.strip()}\n{'-'*70}\n"
                 self.root.after(0,lambda d=display:self.dtc_live_text.insert("end",d))
                 self.root.after(0,lambda:self.dtc_live_text.see("end"))
         except Exception as exc:
+            self.log(f"[Test DTC] ERROR: {exc}")
             self.root.after(0,lambda e=str(exc):self.dtc_live_text.insert("end",f"TEST DTC ERROR: {e}\n"))
         finally:
             if client:
