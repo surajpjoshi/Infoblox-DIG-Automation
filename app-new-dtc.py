@@ -2223,25 +2223,24 @@ class InfobloxDigApp:
 
         ctk.CTkLabel(card, text="Client (DIG source profile)", font=font(10), text_color=COLOR_TEXT_MUTED).grid(row=1,column=0,padx=16,pady=8,sticky="w")
         self.dtc_client_var = ctk.StringVar(value="Select Server Profile")
-        self.dtc_client_menu = ctk.CTkOptionMenu(card, variable=self.dtc_client_var, values=["Select Server Profile"], width=260)
+        self.dtc_client_menu = ctk.CTkComboBox(card, variable=self.dtc_client_var, values=["Select Server Profile"], width=260, state="readonly")
         self.dtc_client_menu.grid(row=1,column=1,padx=8,pady=8,sticky="ew")
-        ctk.CTkButton(card,text="Refresh Profiles",width=120,command=self.dtc_refresh_profiles).grid(row=1,column=2,padx=8,pady=8)
+        ctk.CTkButton(card,text="Add Client Profile",width=130,command=self.dtc_add_client_profile).grid(row=1,column=2,padx=8,pady=8)
+        ctk.CTkButton(card,text="Refresh Profiles",width=120,command=self.dtc_refresh_profiles).grid(row=1,column=3,padx=8,pady=8)
 
         ctk.CTkLabel(card,text="Query Name / FQDN",font=font(10),text_color=COLOR_TEXT_MUTED).grid(row=2,column=0,padx=16,pady=8,sticky="w")
         self.dtc_query_var=ctk.StringVar()
-        self.dtc_query_menu=ctk.CTkOptionMenu(card,variable=self.dtc_query_var,values=[""],width=260)
-        self.dtc_query_menu.grid(row=2,column=1,padx=8,pady=8,sticky="ew")
-        self.dtc_query_entry=self._entry(card); self.dtc_query_entry.grid(row=2,column=2,padx=8,pady=8,sticky="ew")
+        self.dtc_query_menu=ctk.CTkComboBox(card,variable=self.dtc_query_var,values=[""],width=260)
+        self.dtc_query_menu.grid(row=2,column=1,columnspan=2,padx=8,pady=8,sticky="ew")
         ctk.CTkLabel(card,text="Record Type",font=font(10),text_color=COLOR_TEXT_MUTED).grid(row=3,column=0,padx=16,pady=8,sticky="w")
         self.dtc_type_var=ctk.StringVar(value="A")
-        ctk.CTkOptionMenu(card,variable=self.dtc_type_var,values=["A","AAAA","SOA","CNAME","MX","PTR","TXT","NS","SRV","ANY"],width=150).grid(row=3,column=1,padx=8,pady=8,sticky="w")
+        ctk.CTkOptionMenu(card,variable=self.dtc_type_var,values=["(No type)","A","AAAA","SOA","CNAME","MX","PTR","TXT","NS","SRV","ANY"],width=150).grid(row=3,column=1,padx=8,pady=8,sticky="w")
         ctk.CTkLabel(card,text="Number of Queries",font=font(10),text_color=COLOR_TEXT_MUTED).grid(row=3,column=2,padx=8,pady=8,sticky="w")
         self.dtc_count_entry=self._entry(card,width=100); self.dtc_count_entry.insert(0,"10"); self.dtc_count_entry.grid(row=3,column=3,padx=8,pady=8,sticky="w")
         ctk.CTkLabel(card,text="Member (Resolver IP / Hostname)",font=font(10),text_color=COLOR_TEXT_MUTED).grid(row=4,column=0,padx=16,pady=8,sticky="w")
         self.dtc_member_var=ctk.StringVar()
-        self.dtc_member_menu=ctk.CTkOptionMenu(card,variable=self.dtc_member_var,values=[""],width=260)
-        self.dtc_member_menu.grid(row=4,column=1,padx=8,pady=8,sticky="ew")
-        self.dtc_member_entry=self._entry(card); self.dtc_member_entry.grid(row=4,column=2,padx=8,pady=8,sticky="ew")
+        self.dtc_member_menu=ctk.CTkComboBox(card,variable=self.dtc_member_var,values=[""],width=260)
+        self.dtc_member_menu.grid(row=4,column=1,columnspan=2,padx=8,pady=8,sticky="ew")
         ctk.CTkLabel(card,text="Tip: IP runs DIG directly; hostname is resolved first from the selected Client.",font=font(9),text_color=COLOR_TEXT_MUTED).grid(row=5,column=0,columnspan=4,padx=16,pady=4,sticky="w")
         actions=ctk.CTkFrame(card,fg_color="transparent"); actions.grid(row=6,column=0,columnspan=4,sticky="ew",padx=16,pady=12)
         self.dtc_start_button=ctk.CTkButton(actions,text="Start Test",command=self.dtc_start_test); self.dtc_start_button.pack(side="left",padx=(0,8))
@@ -2290,15 +2289,65 @@ class InfobloxDigApp:
         self.dtc_client_menu.configure(values=values or ["No profiles found"])
         if values and self.dtc_client_var.get() not in values: self.dtc_client_var.set(values[0])
 
+    def dtc_add_client_profile(self):
+        """Collect a new SSH client profile and add it to the existing Server Profiles store."""
+        dialog = ctk.CTkToplevel(self.root)
+        dialog.title("Add Test DTC Client Profile")
+        dialog.geometry("480x520")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        fields = {}
+        labels = [("Profile Name", "name"), ("Server / IP", "server"), ("Username", "username"), ("Port", "port")]
+        for row, (label, key) in enumerate(labels):
+            ctk.CTkLabel(dialog, text=label).grid(row=row, column=0, padx=14, pady=8, sticky="w")
+            entry = ctk.CTkEntry(dialog, width=280)
+            entry.grid(row=row, column=1, padx=14, pady=8, sticky="ew")
+            if key == "port": entry.insert(0, "22")
+            fields[key] = entry
+        ctk.CTkLabel(dialog, text="Authentication").grid(row=4, column=0, padx=14, pady=8, sticky="w")
+        auth_var = ctk.StringVar(value="Password")
+        auth_menu = ctk.CTkOptionMenu(dialog, variable=auth_var, values=["Password", "SSH Key"])
+        auth_menu.grid(row=4, column=1, padx=14, pady=8, sticky="w")
+        for row, (label, key, secret) in enumerate([("SSH Password", "password", True), ("SSH Key File", "key_file", False), ("Key Passphrase", "key_passphrase", True)], start=5):
+            ctk.CTkLabel(dialog, text=label).grid(row=row, column=0, padx=14, pady=8, sticky="w")
+            entry = ctk.CTkEntry(dialog, width=280, show="*" if secret else "")
+            entry.grid(row=row, column=1, padx=14, pady=8, sticky="ew")
+            fields[key] = entry
+        def save_profile():
+            data = {key: entry.get().strip() for key, entry in fields.items()}
+            data.update({"port": data.get("port") or "22", "authentication": auth_var.get()})
+            if not data.get("name") or not data.get("server") or not data.get("username"):
+                messagebox.showwarning("Add Client Profile", "Profile Name, Server/IP and Username are required.", parent=dialog)
+                return
+            if data["authentication"] == "Password" and not data.get("password"):
+                messagebox.showwarning("Add Client Profile", "Please enter the SSH password.", parent=dialog)
+                return
+            if data["authentication"] == "SSH Key" and not data.get("key_file"):
+                messagebox.showwarning("Add Client Profile", "Please enter the SSH key file path.", parent=dialog)
+                return
+            profiles = self.load_server_profiles()
+            profiles = [p for p in profiles if str(p.get("name", "")).casefold() != data["name"].casefold()]
+            profiles.append(data)
+            self.save_server_profiles(profiles)
+            self.dtc_refresh_profiles()
+            label = f"{data['name']} ({data['server']})"
+            self.dtc_client_var.set(label)
+            # Passwords are intentionally not persisted by the existing profile-storage method;
+            # Test DTC will securely prompt for it when this profile is used.
+            dialog.destroy()
+            messagebox.showinfo("Add Client Profile", "Client profile saved. Password-based profiles will prompt for the SSH password when used.", parent=self.root)
+        ctk.CTkButton(dialog, text="Save Profile", command=save_profile).grid(row=8, column=0, columnspan=2, padx=14, pady=18)
+
     def dtc_clear(self):
-        self.dtc_query_entry.delete(0,"end"); self.dtc_member_entry.delete(0,"end")
+        self.dtc_query_var.set(""); self.dtc_member_var.set("")
         self.dtc_live_text.delete("1.0","end"); self.dtc_status_label.configure(text="Ready")
 
     def dtc_start_test(self):
         profile=self.dtc_profiles.get(self.dtc_client_var.get())
-        query=(self.dtc_query_entry.get().strip() or self.dtc_query_var.get().strip()).rstrip(".")
-        member=(self.dtc_member_entry.get().strip() or self.dtc_member_var.get().strip()).rstrip(".")
+        query=self.dtc_query_var.get().strip().rstrip(".")
+        member=self.dtc_member_var.get().strip().rstrip(".")
         record=self.dtc_type_var.get().strip().upper()
+        if record == "(NO TYPE)": record = ""
         try: count=int(self.dtc_count_entry.get().strip())
         except ValueError: count=0
         if not profile: messagebox.showwarning("Test DTC","Select a valid Client Server Profile.",parent=self.root); return
