@@ -2364,18 +2364,21 @@ class InfobloxDigApp:
                 command=f"dig @{resolver} {shlex_quote(query)} {record}"
                 commands.append(command)
                 self.log(f"[Test DTC] Prepared query {idx}/{count}: {command}")
-            completed={}
+            completed_count=0
             def dtc_command_callback(event, callback_server, command, status=None, started=None, ended=None, command_output=None):
+                nonlocal completed_count
                 if event != "complete":
                     dtc_log(f"Command {event}: {command}")
                     return
-                # execute_ssh() provides the command's own output/status through its standard callback.
+                # Every repeated DIG command has the same text, so use an execution counter
+                # rather than command text as a dictionary key. This keeps numbering and
+                # live-monitor row updates unique for every query in the batch.
+                completed_count += 1
+                idx=completed_count
                 output=str(command_output or "")
                 actual_status=detect_actual_dns_status(output) or status or "UNKNOWN"
                 a_record,soa=extract_a_record_and_soa(output)
                 elapsed=round(((ended or time.time())-(started or time.time()))*1000,2)
-                idx=len(completed)+1
-                completed[command]=(idx,actual_status,a_record,soa,elapsed,output)
                 row=[idx,client_label,server,member,resolver,query,record,command,actual_status,a_record,soa,elapsed,output]
                 rows.append(row)
                 try:
