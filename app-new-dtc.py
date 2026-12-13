@@ -2333,68 +2333,73 @@ class InfobloxDigApp:
         threading.Thread(target=self._dtc_worker,args=(server,username,port,auth,password,key_file,key_pass,query,record,count,member,client_label),daemon=True).start()
 
     def _dtc_worker(self,server,username,port,auth,password,key_file,key_pass,query,record,count,member,client_label):
-        rows=[]; resolver=member; client=None
+        rows=[]; resolver=member
+        def dtc_log(message, raw=False):
+            try:
+                self.log(f"[Test DTC][SSH] {message}")
+                if not raw:
+                    safe=str(message)
+                    self.root.after(0,lambda m=safe:self.dtc_live_text.insert("end",m+"\n"))
+                    self.root.after(0,lambda:self.dtc_live_text.see("end"))
+            except Exception:
+                pass
         try:
-            self.root.after(0,lambda:self.dtc_live_text.insert("end",f"Connecting to Client {server} ({client_label})...\n"))
-            client=paramiko.SSHClient(); client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-            self.log(f"[Test DTC] SSH login starting: client={server}, username={username}, profile={client_label}")
-            self.root.after(0,lambda:self.dtc_live_text.insert("end",f"SSH login starting: {server} ({username})\n"))
-            if auth=="Password": client.connect(hostname=server,port=int(port),username=username,password=password,timeout=20,banner_timeout=20,auth_timeout=20,look_for_keys=False,allow_agent=False)
-            else:
-                private_key,temp_dir=load_private_key(key_file,key_pass)
-                client.connect(hostname=server,port=int(port),username=username,pkey=private_key,timeout=20,banner_timeout=20,auth_timeout=20,look_for_keys=False,allow_agent=False)
-            self.log(f"[Test DTC] SSH login successful: client={server}, profile={client_label}")
-            self.root.after(0,lambda:self.dtc_live_text.insert("end",f"SSH login successful: {server}\n"))
+            self.root.after(0,lambda:self.dtc_live_text.insert("end",f"Connecting to Client {server} ({client_label}) using the main DIG Automation SSH process...\n"))
+            self.log(f"[Test DTC] Using existing execute_ssh() login/execution workflow: client={server}, username={username}, profile={client_label}, auth={auth}")
+            # Use the same interactive SSH login and Infoblox CLI execution helper as the main DIG tool.
             if not re.fullmatch(r"(?:\d{1,3}\.){3}\d{1,3}",member):
-                cmd=f"dig +short {shlex_quote(member)} A"
-                _,stdout,stderr=client.exec_command(cmd,timeout=25); host_result=stdout.read().decode(errors="replace").strip()
+                resolve_cmd=f"dig +short {shlex_quote(member)} A"
+                dtc_log(f"Resolving Member hostname using selected Client: {resolve_cmd}")
+                host_result=execute_ssh(server,username,port,auth,password,key_file,key_pass,[resolve_cmd],dtc_log)
                 ips=[]
-                for line in host_result.splitlines():
-                    try: ips.append(str(ipaddress.ip_address(line.strip())))
+                for line in str(host_result or "").splitlines():
+                    candidate=line.strip()
+                    try: ips.append(str(ipaddress.ip_address(candidate)))
                     except ValueError: pass
-                if not ips: raise RuntimeError(f"Unable to resolve Member hostname {member}. Output: {host_result}")
+                if not ips: raise RuntimeError(f"Unable to resolve Member hostname {member} through the selected Client. SSH/DIG output: {host_result}")
                 resolver=ips[0]
                 self.root.after(0,lambda r=resolver:self.dtc_live_text.insert("end",f"Member hostname {member} resolved to {r}\n"))
+            commands=[]
             for idx in range(1,count+1):
                 command=f"dig @{resolver} {shlex_quote(query)} {record}"
-                self.log(f"[Test DTC] Query {idx}/{count} running on client {server}: {command}")
-                try:
-                    with self.dig_monitor_lock:
-                        if idx-1 < len(self.dig_monitor_rows):
-                            self.dig_monitor_rows[idx-1]["status"]="RUNNING"
-                            self.dig_monitor_rows[idx-1]["start"]=datetime.datetime.now().strftime("%H:%M:%S")
-                            self.dig_monitor_rows[idx-1]["started_ts"]=time.time()
-                    self.root.after(0,self._monitor_refresh)
-                except Exception: pass
-                started=time.time(); _,stdout,stderr=client.exec_command(command,timeout=30)
-                output=stdout.read().decode("utf-8",errors="replace"); err=stderr.read().decode("utf-8",errors="replace"); elapsed=round((time.time()-started)*1000,2)
-                status=detect_actual_dns_status(output) or "UNKNOWN"
+                commands.append(command)
+                self.log(f"[Test DTC] Prepared query {idx}/{count}: {command}")
+            completed={}
+            def dtc_command_callback(event, callback_server, command, status=None, started=None, ended=None, command_output=None):
+                if event != "complete":
+                    dtc_log(f"Command {event}: {command}")
+                    return
+                # execute_ssh() provides the command's own output/status through its standard callback.
+                output=str(command_output or "")
+                actual_status=detect_actual_dns_status(output) or status or "UNKNOWN"
                 a_record,soa=extract_a_record_and_soa(output)
-                rows.append([idx,client_label,server,member,resolver,query,record,command,status,a_record,soa,elapsed,output or err])
+                elapsed=round(((ended or time.time())-(started or time.time()))*1000,2)
+                idx=len(completed)+1
+                completed[command]=(idx,actual_status,a_record,soa,elapsed,output)
+                row=[idx,client_label,server,member,resolver,query,record,command,actual_status,a_record,soa,elapsed,output]
+                rows.append(row)
                 try:
                     with self.dig_monitor_lock:
                         if idx-1 < len(self.dig_monitor_rows):
                             monitor_row=self.dig_monitor_rows[idx-1]
-                            monitor_row["status"]=status
-                            monitor_row["a_record"]=a_record
-                            monitor_row["soa"]=soa
+                            monitor_row["status"]=actual_status; monitor_row["a_record"]=a_record; monitor_row["soa"]=soa
                             monitor_row["end"]=datetime.datetime.now().strftime("%H:%M:%S")
-                            monitor_row["duration"]=f"{elapsed} ms"
-                            monitor_row["ended_ts"]=time.time()
+                            monitor_row["duration"]=f"{elapsed} ms"; monitor_row["ended_ts"]=time.time()
                             monitor_row["command"]=normalize_command(command)
                     self.root.after(0,self._monitor_refresh)
                 except Exception: pass
-                self.log(f"[Test DTC] Query {idx}/{count} completed: status={status}, elapsed={elapsed} ms, A={a_record}, SOA={soa}")
-                display=f"[{idx}/{count}] {command}\nStatus: {status} | Query time: {elapsed} ms\nA Record: {a_record}\nSOA: {soa}\n{output.strip() or err.strip()}\n{'-'*70}\n"
+                display=f"[{idx}/{count}] {command}\nStatus: {actual_status} | Query time: {elapsed} ms\nA Record: {a_record}\nSOA: {soa}\n{output.strip()}\n{'-'*70}\n"
                 self.root.after(0,lambda d=display:self.dtc_live_text.insert("end",d))
                 self.root.after(0,lambda:self.dtc_live_text.see("end"))
+                self.log(f"[Test DTC] Query {idx}/{count} completed through execute_ssh(): status={actual_status}, elapsed={elapsed} ms, A={a_record}, SOA={soa}")
+            self.root.after(0,lambda:self.dtc_live_text.insert("end",f"SSH login will use the existing DIG Automation execute_ssh() process for the query batch.\n"))
+            execute_ssh(server,username,port,auth,password,key_file,key_pass,commands,dtc_log,command_callback=dtc_command_callback)
+            if len(rows)<count:
+                self.root.after(0,lambda n=len(rows),c=count:self.dtc_live_text.insert("end",f"Warning: execution helper completed with {n}/{c} query results. Check Live Output for login/CLI errors.\n"))
         except Exception as exc:
             self.log(f"[Test DTC] ERROR: {exc}")
             self.root.after(0,lambda e=str(exc):self.dtc_live_text.insert("end",f"TEST DTC ERROR: {e}\n"))
         finally:
-            if client:
-                try: client.close()
-                except Exception: pass
             if rows:
                 try:
                     wb=Workbook(); ws=wb.active; ws.title="Test DTC Results"
