@@ -4016,9 +4016,14 @@ class InfobloxDigApp:
 
 
         columns = list(self.fqdn_visible_columns or self.fqdn_results_df.columns)
-        table_columns = [f"c{index}" for index in range(len(columns))] + ["__dig__"]
+        table_columns = ["__dig__"] + [f"c{index}" for index in range(len(columns))]
         self.fqdn_table["columns"] = table_columns
 
+
+
+
+        self.fqdn_table.heading("__dig__", text="ACTION")
+        self.fqdn_table.column("__dig__", width=110, minwidth=110, anchor="center", stretch=False)
 
 
 
@@ -4062,7 +4067,7 @@ class InfobloxDigApp:
                 "",
                 "end",
                 iid=f"row_{dataframe_index}",
-                values=values + [action_text]
+                values=[action_text] + values
             )
 
 
@@ -4076,7 +4081,7 @@ class InfobloxDigApp:
             return
         column_id = self.fqdn_table.identify_column(event.x)
         row_id = self.fqdn_table.identify_row(event.y)
-        if not row_id or column_id != f"#{len(self.fqdn_visible_columns) + 1}":
+        if not row_id or column_id != "#1":
             return
         try:
             dataframe_index = int(row_id.replace("row_", ""))
