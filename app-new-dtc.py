@@ -3302,6 +3302,8 @@ class InfobloxDigApp:
 
 
         self.fqdn_server_var = ctk.StringVar(value="Current Connection")
+        # DIG action selector: keep the original row DIG workflow as the default.
+        self.fqdn_dig_action_var = ctk.StringVar(value="Existing DIG Workflow")
         # Additive FQDN matching mode; Exact Match preserves the original search behavior.
         self.fqdn_match_mode_var = ctk.StringVar(value="Exact Match")
         self.fqdn_server_profiles = []
@@ -3422,6 +3424,49 @@ class InfobloxDigApp:
             text_color=COLOR_TEXT, font=font(10, "bold"),
             command=self.refresh_fqdn_servers
         ).grid(row=4, column=2, padx=(0, 20), pady=(4, 14))
+
+        ctk.CTkLabel(
+            header, text="Choose DIG action", font=font(10), text_color=COLOR_TEXT_MUTED
+        ).grid(row=5, column=0, padx=(20, 10), pady=(0, 14), sticky="w")
+        self.fqdn_dig_action_menu = ctk.CTkOptionMenu(
+            header,
+            variable=self.fqdn_dig_action_var,
+            values=[
+                "DIG to Resolver IPs",
+                "DIG to Domain Only",
+                "Existing DIG Workflow",
+            ],
+            width=280,
+            height=38,
+            corner_radius=10,
+            fg_color=COLOR_SURFACE_ALT,
+            button_color=COLOR_ACCENT,
+            button_hover_color=COLOR_ACCENT_HOVER,
+            dropdown_fg_color=COLOR_SURFACE_ALT,
+            dropdown_hover_color=COLOR_ACCENT,
+            font=font(10),
+        )
+        self.fqdn_dig_action_menu.grid(row=5, column=1, padx=(0, 10), pady=(0, 14), sticky="w")
+
+        ctk.CTkLabel(
+            header, text="Resolver IPs", font=font(10), text_color=COLOR_TEXT_MUTED
+        ).grid(row=6, column=0, padx=(20, 10), pady=(0, 14), sticky="w")
+        self.fqdn_resolver_ips_entry = ctk.CTkComboBox(
+            header, values=self.load_resolver_ip_history(),
+            height=38, corner_radius=10, font=font(11),
+            fg_color=COLOR_INPUT, border_color=COLOR_BORDER,
+            button_color=COLOR_SURFACE_ALT, button_hover_color=COLOR_SURFACE_HOVER,
+            text_color=COLOR_TEXT, dropdown_fg_color=COLOR_SURFACE,
+            dropdown_text_color=COLOR_TEXT
+        )
+        self.fqdn_resolver_ips_entry.grid(
+            row=6, column=1, padx=(0, 10), pady=(0, 14), sticky="ew"
+        )
+        ctk.CTkLabel(
+            header, text="Comma-separated; same resolver history as Main DIG",
+            font=font(9), text_color=COLOR_TEXT_DIM, anchor="w"
+        ).grid(row=6, column=2, padx=(0, 18), pady=(0, 14), sticky="w")
+
 
 
 
@@ -4221,7 +4266,19 @@ class InfobloxDigApp:
 
 
     def fqdn_run_row_dig(self, row_values, ips):
-        if not ips:
+        dig_action = self.fqdn_dig_action_var.get()
+        if dig_action == "DIG to Resolver IPs":
+            resolver_text = self.fqdn_resolver_ips_entry.get().strip()
+            ips = [ip.strip() for ip in resolver_text.split(",") if ip.strip()]
+            if not ips:
+                messagebox.showerror("FQDN DIG", "Please enter or select resolver IP(s).")
+                return
+            self.save_resolver_ip_history(resolver_text)
+            try:
+                self.fqdn_resolver_ips_entry.configure(values=self.load_resolver_ip_history())
+            except Exception:
+                pass
+        if not ips and dig_action != "DIG to Domain Only":
             return
         fqdn = self.fqdn_current_fqdn.strip()
         if not fqdn:
@@ -4258,7 +4315,12 @@ class InfobloxDigApp:
 
 
 
-        commands = [f"dig @{ip} {fqdn}" for ip in ips]
+        if dig_action == "DIG to Domain Only":
+            # Run the exact hostname-only command requested, using the server's default resolver.
+            commands = [f"dig {fqdn}"]
+        else:
+            # Resolver IP mode and the default Existing DIG Workflow preserve current behavior.
+            commands = [f"dig @{ip} {fqdn}" for ip in ips]
 
 
 
