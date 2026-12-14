@@ -4270,11 +4270,29 @@ class InfobloxDigApp:
         dig_action = self.fqdn_dig_action_var.get()
         if dig_action == "DIG to Resolver IPs":
             resolver_text = self.fqdn_resolver_ips_entry.get().strip()
-            ips = [ip.strip() for ip in resolver_text.split(",") if ip.strip()]
-            if not ips:
-                messagebox.showerror("FQDN DIG", "Please enter or select resolver IP(s).")
+            raw_ips = [ip.strip() for ip in resolver_text.split(",") if ip.strip()]
+            ips = []
+            invalid_ips = []
+            for ip in raw_ips:
+                try:
+                    parsed_ip = ipaddress.ip_address(ip)
+                    if parsed_ip.version != 4:
+                        raise ValueError("IPv4 only")
+                    normalized_ip = str(parsed_ip)
+                    if normalized_ip not in ips:
+                        ips.append(normalized_ip)
+                except ValueError:
+                    invalid_ips.append(ip)
+            if invalid_ips:
+                messagebox.showerror(
+                    "FQDN DIG",
+                    "Enter valid IPv4 address(es), separated by commas.\nInvalid value(s): " + ", ".join(invalid_ips)
+                )
                 return
-            self.save_resolver_ip_history(resolver_text)
+            if not ips:
+                messagebox.showerror("FQDN DIG", "Please enter or select resolver IPv4 address(es).")
+                return
+            self.save_resolver_ip_history(ips)
             try:
                 self.fqdn_resolver_ips_entry.configure(values=self.load_resolver_ip_history())
             except Exception:
@@ -4476,7 +4494,17 @@ class InfobloxDigApp:
             with open(RESOLVER_HISTORY_FILE, "r", encoding="utf-8") as history_file:
                 data = json.load(history_file)
             if isinstance(data, list):
-                return [str(item) for item in data if item]
+                valid_history = []
+                for item in data:
+                    try:
+                        parsed_ip = ipaddress.ip_address(str(item).strip())
+                        if parsed_ip.version == 4:
+                            normalized_ip = str(parsed_ip)
+                            if normalized_ip not in valid_history:
+                                valid_history.append(normalized_ip)
+                    except ValueError:
+                        continue
+                return valid_history
         except Exception:
             pass
         return []
@@ -4486,9 +4514,19 @@ class InfobloxDigApp:
         try:
             existing = self.load_resolver_ip_history()
             merged = []
-            for item in list(resolver_ips) + existing:
-                item = str(item).strip()
-                if item and item not in merged:
+            if isinstance(resolver_ips, str):
+                new_items = [item.strip() for item in resolver_ips.split(",") if item.strip()]
+            else:
+                new_items = [str(item).strip() for item in resolver_ips if str(item).strip()]
+            for item in new_items + existing:
+                try:
+                    parsed_ip = ipaddress.ip_address(item)
+                    if parsed_ip.version != 4:
+                        continue
+                    item = str(parsed_ip)
+                except ValueError:
+                    continue
+                if item not in merged:
                     merged.append(item)
             with open(RESOLVER_HISTORY_FILE, "w", encoding="utf-8") as history_file:
                 json.dump(merged[:50], history_file, indent=2)
