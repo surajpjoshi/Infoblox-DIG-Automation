@@ -5223,6 +5223,23 @@ class InfobloxDigApp:
                 meta, text="Estimated remaining: calculating…", font=font(10, "bold"),
                 text_color=COLOR_WARNING)
             self.dig_monitor_eta_label.pack(side="left", padx=(0, 18))
+            # Live monitor font controls: user can enlarge/shrink result rows on demand.
+            self.dig_monitor_font_size = getattr(self, "dig_monitor_font_size", 11)
+            ctk.CTkButton(
+                meta, text="A−", width=38, height=30,
+                fg_color=COLOR_SURFACE_ALT, hover_color=COLOR_SURFACE_HOVER,
+                command=lambda: self._monitor_adjust_font(-1)
+            ).pack(side="right", padx=(4, 0))
+            self.dig_monitor_font_label = ctk.CTkLabel(
+                meta, text=f"Font {self.dig_monitor_font_size}",
+                font=font(10, "bold"), text_color=COLOR_TEXT_MUTED
+            )
+            self.dig_monitor_font_label.pack(side="right", padx=4)
+            ctk.CTkButton(
+                meta, text="A+", width=38, height=30,
+                fg_color=COLOR_SURFACE_ALT, hover_color=COLOR_SURFACE_HOVER,
+                command=lambda: self._monitor_adjust_font(1)
+            ).pack(side="right", padx=(8, 0))
             ctk.CTkButton(
                 meta, text="Stop DIG", width=100, height=30,
                 fg_color=COLOR_DANGER, hover_color=COLOR_DANGER_HOVER,
@@ -5307,7 +5324,8 @@ class InfobloxDigApp:
                 pass
             style.configure("DigMonitor.Treeview", background=COLOR_SURFACE_ALT,
                             foreground=COLOR_TEXT, fieldbackground=COLOR_SURFACE_ALT,
-                            rowheight=28, font=(FONT_FAMILY, 9), borderwidth=0)
+                            rowheight=max(28, self.dig_monitor_font_size + 18),
+                            font=(FONT_FAMILY, self.dig_monitor_font_size), borderwidth=0)
             style.configure("DigMonitor.Treeview.Heading", background=COLOR_BORDER,
                             foreground=COLOR_TEXT, font=(FONT_FAMILY, 9, "bold"), relief="flat")
             tree.configure(style="DigMonitor.Treeview")
@@ -5344,6 +5362,20 @@ class InfobloxDigApp:
             self.log(f"[MONITOR] Unable to open live DIG monitor: {exc}")
 
 
+
+
+    def _monitor_adjust_font(self, change):
+        """Increase/decrease the Live DIG Execution table font size (9–20 pt)."""
+        try:
+            self.dig_monitor_font_size = max(9, min(20, int(self.dig_monitor_font_size) + change))
+            style = ttk.Style()
+            style.configure("DigMonitor.Treeview",
+                           font=(FONT_FAMILY, self.dig_monitor_font_size),
+                           rowheight=max(28, self.dig_monitor_font_size + 18))
+            if getattr(self, "dig_monitor_font_label", None) is not None:
+                self.dig_monitor_font_label.configure(text=f"Font {self.dig_monitor_font_size}")
+        except Exception as exc:
+            self.log(f"[MONITOR] Unable to adjust result font: {exc}")
 
 
     def _monitor_stop_dig(self):
