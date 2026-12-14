@@ -2232,6 +2232,7 @@ class InfobloxDigApp:
         self.dtc_query_var=ctk.StringVar()
         self.dtc_query_menu=ctk.CTkComboBox(card,variable=self.dtc_query_var,values=[""],width=260)
         self.dtc_query_menu.grid(row=2,column=1,columnspan=2,padx=8,pady=8,sticky="ew")
+        ctk.CTkButton(card,text="×",width=32,command=self.dtc_remove_selected_query_history).grid(row=2,column=3,padx=8,pady=8,sticky="w")
         ctk.CTkLabel(card,text="Record Type",font=font(10),text_color=COLOR_TEXT_MUTED).grid(row=3,column=0,padx=16,pady=8,sticky="w")
         self.dtc_type_var=ctk.StringVar(value="A")
         ctk.CTkOptionMenu(card,variable=self.dtc_type_var,values=["(No type)","A","AAAA","SOA","CNAME","MX","PTR","TXT","NS","SRV","ANY"],width=150).grid(row=3,column=1,padx=8,pady=8,sticky="w")
@@ -2241,6 +2242,7 @@ class InfobloxDigApp:
         self.dtc_member_var=ctk.StringVar()
         self.dtc_member_menu=ctk.CTkComboBox(card,variable=self.dtc_member_var,values=[""],width=260)
         self.dtc_member_menu.grid(row=4,column=1,columnspan=2,padx=8,pady=8,sticky="ew")
+        ctk.CTkButton(card,text="×",width=32,command=self.dtc_remove_selected_member_history).grid(row=4,column=3,padx=8,pady=8,sticky="w")
         ctk.CTkLabel(card,text="Tip: IP runs DIG directly; hostname is resolved first from the selected Client.",font=font(9),text_color=COLOR_TEXT_MUTED).grid(row=5,column=0,columnspan=4,padx=16,pady=4,sticky="w")
         self.dtc_multi_var=ctk.BooleanVar(value=False)
         ctk.CTkCheckBox(card,text="Multi-Region Test (run regions simultaneously)",variable=self.dtc_multi_var,command=self.dtc_toggle_multi_region).grid(row=6,column=0,columnspan=4,padx=16,pady=8,sticky="w")
@@ -2292,6 +2294,30 @@ class InfobloxDigApp:
         except Exception as exc: self.log(f"[TEST DTC] Unable to save history: {exc}")
         self.dtc_query_menu.configure(values=data.get("queries",[]) or [""])
         self.dtc_member_menu.configure(values=data.get("members",[]) or [""])
+
+    def dtc_remove_selected_query_history(self):
+        selected=self.dtc_query_var.get().strip()
+        if not selected: return
+        data=getattr(self,"dtc_history",{})
+        data["queries"]=[x for x in data.get("queries",[]) if x != selected]
+        self.dtc_history=data
+        try:
+            with open(self._dtc_history_path(),"w",encoding="utf-8") as f: json.dump(data,f,indent=2)
+        except Exception as exc: self.log(f"[TEST DTC] Unable to remove query history: {exc}")
+        self.dtc_query_menu.configure(values=data.get("queries",[]) or [""])
+        self.dtc_query_var.set("")
+
+    def dtc_remove_selected_member_history(self):
+        selected=self.dtc_member_var.get().strip()
+        if not selected: return
+        data=getattr(self,"dtc_history",{})
+        data["members"]=[x for x in data.get("members",[]) if x != selected]
+        self.dtc_history=data
+        try:
+            with open(self._dtc_history_path(),"w",encoding="utf-8") as f: json.dump(data,f,indent=2)
+        except Exception as exc: self.log(f"[TEST DTC] Unable to remove member history: {exc}")
+        self.dtc_member_menu.configure(values=data.get("members",[]) or [""])
+        self.dtc_member_var.set("")
 
     def dtc_refresh_profiles(self):
         profiles=self.load_server_profiles(); self.dtc_profiles={}
@@ -2464,6 +2490,7 @@ class InfobloxDigApp:
                     for col in range(1,sh.max_column+1): sh.column_dimensions[get_column_letter(col)].width=min(55,max(14,max(len(str(sh.cell(r,col).value or "")) for r in range(1,min(sh.max_row,30)+1))+2))
                 filename=os.path.join(OUTPUT_DIR,f"test_dtc_multi_region_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"); wb.save(filename)
                 self.root.after(0,lambda f=filename:self.dtc_live_text.insert("end",f"\nMulti-Region Excel report saved: {f}\n"))
+                self.root.after(250,lambda f=filename:open_excel_file(f))
         except Exception as exc: self.log(f"[Test DTC Multi] Excel report error: {exc}")
         self.root.after(0,lambda:self.dtc_start_button.configure(state="normal")); self.root.after(0,lambda:self.dtc_status_label.configure(text=f"Multi-region completed: {len(all_rows)}/{count*len(regions)}"))
 
@@ -2610,6 +2637,7 @@ class InfobloxDigApp:
                         ws.column_dimensions[get_column_letter(col)].width=min(55,max(14,max(len(str(ws.cell(r,col).value or "")) for r in range(1,min(ws.max_row,30)+1))+2))
                     filename=os.path.join(OUTPUT_DIR,f"test_dtc_report_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"); wb.save(filename)
                     self.root.after(0,lambda f=filename:self.dtc_live_text.insert("end",f"\nExcel report saved: {f}\n"))
+                    self.root.after(250,lambda f=filename:open_excel_file(f))
                 except Exception as exc: self.root.after(0,lambda e=str(exc):self.dtc_live_text.insert("end",f"Excel report error: {e}\n"))
             self.root.after(0,lambda:self.dtc_start_button.configure(state="normal"))
             self.root.after(0,lambda:self.dtc_status_label.configure(text=f"Completed: {len(rows)}/{count}"))
@@ -2894,6 +2922,7 @@ class InfobloxDigApp:
             dropdown_text_color=COLOR_TEXT
         )
         self.dig_resolver_ips_entry.grid(row=4, column=1, padx=(0, 10), pady=4, sticky="ew")
+        ctk.CTkButton(input_card, text="×", width=32, command=self.remove_selected_resolver_history).grid(row=4, column=3, padx=(0, 12), pady=4, sticky="w")
         ctk.CTkLabel(
             input_card, text="Comma-separated; blank = current behavior",
             font=font(9), text_color=COLOR_TEXT_DIM, anchor="w"
@@ -4404,6 +4433,18 @@ class InfobloxDigApp:
                 self.dig_resolver_ips_entry.configure(values=merged[:50])
         except Exception as exc:
             self.log(f"[RESOLVER HISTORY] Could not save resolver IP history: {exc}")
+
+    def remove_selected_resolver_history(self):
+        selected=self.dig_resolver_ips_entry.get().strip()
+        if not selected: return
+        history=[item for item in self.load_resolver_ip_history() if item != selected]
+        try:
+            with open(RESOLVER_HISTORY_FILE,"w",encoding="utf-8") as f: json.dump(history, f, indent=2)
+            self.dig_resolver_ips_entry.configure(values=history)
+            self.dig_resolver_ips_entry.set("")
+            self.log(f"[RESOLVER HISTORY] Removed history entry: {selected}")
+        except Exception as exc:
+            self.log(f"[RESOLVER HISTORY] Could not remove history entry: {exc}")
 
     def apply_custom_resolver_ips(self, commands):
         """Add one DIG command per supplied resolver IP and input domain."""
