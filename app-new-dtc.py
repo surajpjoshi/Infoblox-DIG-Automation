@@ -48,6 +48,7 @@ os.makedirs(APP_DATA_DIR, exist_ok=True)
 
 SERVER_PROFILES_FILE = os.path.join(APP_DATA_DIR, "server_profiles.json")
 UI_PREFERENCES_FILE = os.path.join(APP_DATA_DIR, "ui_preferences.json")
+LAST_SESSION_FILE = os.path.join(APP_DATA_DIR, "last_session.json")
 RESOLVER_HISTORY_FILE = os.path.join(APP_DATA_DIR, "resolver_ip_history.json")
 
 # Migrate existing JSON files from the old script/EXE directory if present.
@@ -1708,6 +1709,8 @@ class InfobloxDigApp:
 
 
         self.build_gui()
+        self.restore_last_session_settings()
+        self.root.protocol("WM_DELETE_WINDOW", self.close_application_save_session)
         if self.theme_mode == "Light":
             # Widgets are initially built with the default dark palette.
             self.theme_mode = "Dark"
@@ -1716,6 +1719,58 @@ class InfobloxDigApp:
 
 
 
+
+    def restore_last_session_settings(self):
+        """Restore only Main DIG connection fields and the FQDN CSV folder."""
+        try:
+            with open(LAST_SESSION_FILE, "r", encoding="utf-8") as file:
+                settings = json.load(file)
+        except (OSError, json.JSONDecodeError, TypeError):
+            return
+
+        fields = (
+            ("server", getattr(self, "server_entry", None)),
+            ("port", getattr(self, "port_entry", None)),
+            ("username", getattr(self, "username_entry", None)),
+            ("password", getattr(self, "password_entry", None)),
+            ("key_path", getattr(self, "key_entry", None)),
+            ("key_passphrase", getattr(self, "key_passphrase_entry", None)),
+        )
+        for key, widget in fields:
+            if widget is not None and key in settings:
+                try:
+                    widget.delete(0, "end")
+                    widget.insert(0, str(settings.get(key, "")))
+                except Exception:
+                    pass
+        auth = settings.get("auth_method")
+        if auth in ("Password", "SSH Key") and getattr(self, "auth_var", None):
+            self.auth_var.set(auth)
+            self.authentication_changed(auth)
+
+        folder = settings.get("fqdn_csv_folder", "")
+        if folder and getattr(self, "fqdn_folder_entry", None):
+            self.fqdn_folder_entry.delete(0, "end")
+            self.fqdn_folder_entry.insert(0, folder)
+
+    def close_application_save_session(self):
+        """Persist Main DIG connection settings and FQDN folder on app exit."""
+        try:
+            settings = {
+                "server": self.server_entry.get().strip(),
+                "port": self.port_entry.get().strip(),
+                "username": self.username_entry.get().strip(),
+                "auth_method": self.auth_var.get(),
+                "password": self.password_entry.get(),
+                "key_path": self.key_entry.get().strip(),
+                "key_passphrase": self.key_passphrase_entry.get(),
+                "fqdn_csv_folder": self.fqdn_folder_entry.get().strip(),
+            }
+            with open(LAST_SESSION_FILE, "w", encoding="utf-8") as file:
+                json.dump(settings, file, indent=2)
+        except (OSError, AttributeError, TypeError):
+            pass
+        self.root.destroy()
 
     def _load_theme_preference(self):
         try:
