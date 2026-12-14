@@ -6009,6 +6009,7 @@ class InfobloxDigApp:
         self.clear_live_output()
         self.last_txt = None
         self.last_excel = None
+        self.initial_excel = None
         self.step1_pill.set_status("Running", COLOR_ACCENT)
         self.step2_pill.set_status("Waiting", COLOR_TEXT_MUTED)
         self.step3_pill.set_status("Waiting", COLOR_TEXT_MUTED)
@@ -6031,6 +6032,86 @@ class InfobloxDigApp:
             self.step3_progress.configure(text=text_value)
 
 
+
+
+    # ========================================================
+    # FAILED DIG RETRY PROMPT (60-second automatic fallback)
+    # ========================================================
+    def prompt_retry_unsuccessful(self, failed_commands, timeout_seconds=60):
+        """Ask whether to retry failed DIGs; automatically retry on timeout."""
+        decision_event = threading.Event()
+        decision = {"retry": True}  # unattended/default behavior is retry
+
+        def show_prompt():
+            try:
+                popup = tk.Toplevel(self.root)
+                popup.title("Unsuccessful DIG Queries")
+                popup.transient(self.root)
+                popup.grab_set()
+                popup.geometry("650x430")
+                popup.resizable(True, True)
+
+                heading = ctk.CTkLabel(
+                    popup,
+                    text=f"{len(failed_commands)} unsuccessful DIG query(s) found",
+                    font=ctk.CTkFont(size=17, weight="bold")
+                )
+                heading.pack(padx=18, pady=(18, 8), anchor="w")
+                info = ctk.CTkLabel(
+                    popup,
+                    text="Retry will use the same server and existing DIG/SSH execution process.\n"
+                         "If you don't respond within 60 seconds, retry starts automatically.",
+                    justify="left", wraplength=600
+                )
+                info.pack(padx=18, pady=(0, 10), anchor="w")
+
+                failed_list = ctk.CTkTextbox(popup, height=235, wrap="none")
+                failed_list.pack(fill="both", expand=True, padx=18, pady=5)
+                failed_list.insert("1.0", "\n".join(normalize_command(c) for c in failed_commands))
+                failed_list.configure(state="disabled")
+
+                countdown_label = ctk.CTkLabel(popup, text=f"Automatic retry in {timeout_seconds} seconds")
+                countdown_label.pack(padx=18, pady=8, anchor="w")
+
+                def choose_retry(value):
+                    if decision_event.is_set():
+                        return
+                    decision["retry"] = value
+                    decision_event.set()
+                    try:
+                        popup.grab_release()
+                        popup.destroy()
+                    except Exception:
+                        pass
+
+                buttons = ctk.CTkFrame(popup, fg_color="transparent")
+                buttons.pack(fill="x", padx=18, pady=(0, 16))
+                ctk.CTkButton(buttons, text="RERUN FAILED QUERIES", command=lambda: choose_retry(True)).pack(side="right", padx=(8, 0))
+                ctk.CTkButton(buttons, text="SKIP RETRY", fg_color="gray", command=lambda: choose_retry(False)).pack(side="right")
+                popup.protocol("WM_DELETE_WINDOW", lambda: choose_retry(False))
+
+                def tick(remaining):
+                    if decision_event.is_set():
+                        return
+                    if remaining <= 0:
+                        choose_retry(True)
+                        return
+                    try:
+                        countdown_label.configure(text=f"Automatic retry in {remaining} seconds")
+                        popup.after(1000, lambda: tick(remaining - 1))
+                    except Exception:
+                        choose_retry(True)
+                tick(timeout_seconds)
+            except Exception as popup_error:
+                self.log(f"[Retry Prompt] Unable to display popup: {popup_error}. Auto-retry will proceed.")
+                decision["retry"] = True
+                decision_event.set()
+
+        self.root.after(0, show_prompt)
+        decision_event.wait(timeout_seconds + 5)
+        if not decision_event.is_set():
+            decision["retry"] = True
+        return decision["retry"]
 
 
     # ========================================================
@@ -6152,27 +6233,35 @@ class InfobloxDigApp:
 
 
 
-            self.log("\n[STEP 3] Retrying unsuccessful commands...")
-            self.root.after(0, lambda total=len(unsuccessful): self.update_step_progress(3, 0, total))
-
-
-
-
+            step3_output = ""
+            retry_requested = bool(unsuccessful)
             if unsuccessful:
-                step3_output = run_step3(
-                    server=server, username=username, port=port,
-                    authentication=authentication, password=password,
-                    key_file=key_file, key_passphrase=key_passphrase,
-                    unsuccessful_commands=unsuccessful,
-                    log_callback=self.log, session=session,
-                    progress_callback=lambda completed, total: self.root.after(
-                        0, lambda c=completed, t=total: self.update_step_progress(3, c, t)
-                    ),
-                    command_callback=self._monitor_command_event
+                self.log("\n[INITIAL EXCEL] Saving original DIG results before retry decision...")
+                self.initial_excel = create_excel_result(
+                    commands=commands, step1_output=step1_output,
+                    step3_output="", unsuccessful=[], server=server,
+                    tag=(output_tag + "_Initial") if output_tag else "Initial"
                 )
+                self.log(f"Initial Excel saved: {self.initial_excel}")
+                retry_requested = self.prompt_retry_unsuccessful(unsuccessful, timeout_seconds=60)
+                if retry_requested:
+                    self.log("\n[STEP 3] Retrying unsuccessful commands (same server)...")
+                    self.root.after(0, lambda total=len(unsuccessful): self.update_step_progress(3, 0, total))
+                    step3_output = run_step3(
+                        server=server, username=username, port=port,
+                        authentication=authentication, password=password,
+                        key_file=key_file, key_passphrase=key_passphrase,
+                        unsuccessful_commands=unsuccessful,
+                        log_callback=self.log, session=session,
+                        progress_callback=lambda completed, total: self.root.after(
+                            0, lambda c=completed, t=total: self.update_step_progress(3, c, t)
+                        ),
+                        command_callback=self._monitor_command_event
+                    )
+                else:
+                    self.log("User selected Skip Retry. Initial results will be used in final report.")
             else:
-                step3_output = ""
-                self.log("No commands require retry.")
+                self.log("No unsuccessful queries found. Retry not required.")
             self.root.after(0, lambda: self.step3_pill.set_status("Completed", COLOR_SUCCESS))
 
 
@@ -6191,10 +6280,12 @@ class InfobloxDigApp:
 
 
             self.log("\n[EXCEL] Creating report...")
+            final_tag = (output_tag + "_Final") if output_tag else "Final"
             self.last_excel = create_excel_result(
                 commands=commands, step1_output=step1_output,
-                step3_output=step3_output, unsuccessful=unsuccessful, server=server,
-                tag=output_tag
+                step3_output=step3_output,
+                unsuccessful=unsuccessful if retry_requested else [],
+                server=server, tag=final_tag
             )
             self.log(f"Excel saved: {self.last_excel}")
             open_excel_file(self.last_excel)
