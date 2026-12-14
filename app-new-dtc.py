@@ -2259,9 +2259,7 @@ class InfobloxDigApp:
         actions=ctk.CTkFrame(card,fg_color="transparent"); actions.grid(row=8,column=0,columnspan=4,sticky="ew",padx=16,pady=12)
         self.dtc_start_button=ctk.CTkButton(actions,text="Start Test",command=self.dtc_start_test); self.dtc_start_button.pack(side="left",padx=(0,8))
         ctk.CTkButton(actions,text="Clear",fg_color=COLOR_SURFACE_ALT,text_color=COLOR_TEXT,command=self.dtc_clear).pack(side="left",padx=8)
-        ctk.CTkButton(actions,text="Query Flow Diagram",fg_color=COLOR_SURFACE_ALT,text_color=COLOR_TEXT,command=self.dtc_open_flow_window).pack(side="left",padx=8)
         self.dtc_status_label=ctk.CTkLabel(actions,text="Ready",font=font(10),text_color=COLOR_TEXT_MUTED); self.dtc_status_label.pack(side="right")
-        self.dtc_flow_window=None; self.dtc_flow_canvas=None; self.dtc_flow_state={}; self.dtc_flow_context={}
         result_card=ModernCard(page,title="TEST DTC LIVE EXECUTION")
         result_card.grid(row=1,column=0,sticky="nsew",padx=24,pady=(0,20)); page.grid_rowconfigure(1,weight=1)
         result_card.grid_columnconfigure(0,weight=1)
@@ -2269,52 +2267,6 @@ class InfobloxDigApp:
         self.dtc_live_text=ctk.CTkTextbox(result_card,height=300,font=font(10)); self.dtc_live_text.grid(row=1,column=0,sticky="nsew",padx=12,pady=12)
         self.dtc_refresh_profiles()
         self.dtc_load_history()
-
-    def dtc_open_flow_window(self):
-        """Open a separate topology-style live DNS query flow diagram."""
-        try:
-            if self.dtc_flow_window is not None and self.dtc_flow_window.winfo_exists():
-                self.dtc_flow_window.deiconify(); self.dtc_flow_window.lift(); self.dtc_flow_redraw(); return
-            win=ctk.CTkToplevel(self.root); win.title("Test DTC — DNS Query Flow Diagram"); win.geometry("1100x760")
-            win.minsize(850,560); self.dtc_flow_window=win
-            head=ctk.CTkFrame(win,fg_color="transparent"); head.pack(fill="x",padx=14,pady=(12,4))
-            ctk.CTkLabel(head,text="DNS QUERY FLOW",font=font(16),text_color=COLOR_TEXT).pack(side="left")
-            ctk.CTkLabel(head,text="Client → FQDN Query → Resolver → DNS Response",font=font(10),text_color=COLOR_TEXT_MUTED).pack(side="right")
-            canvas=tk.Canvas(win,bg="#101820",highlightthickness=0); canvas.pack(fill="both",expand=True,padx=14,pady=12); self.dtc_flow_canvas=canvas
-            canvas.bind("<Configure>",lambda event:self.dtc_flow_redraw())
-            self.dtc_flow_redraw()
-        except Exception as exc:
-            self.log(f"[Test DTC Flow] Unable to open diagram: {exc}")
-
-    def dtc_flow_update(self,region,client,resolver,query,record,status="RUNNING",answer="Not received",soa="Not received",detail=""):
-        self.dtc_flow_state[str(region)]={"client":str(client),"resolver":str(resolver),"query":str(query),"record":str(record or "(default)"),"status":str(status),"answer":str(answer),"soa":str(soa),"detail":str(detail)}
-        if self.dtc_flow_window is not None and self.dtc_flow_window.winfo_exists():
-            self.root.after(0,self.dtc_flow_redraw)
-
-    def dtc_flow_redraw(self):
-        canvas=self.dtc_flow_canvas
-        if canvas is None or not canvas.winfo_exists(): return
-        canvas.delete("all"); width=max(canvas.winfo_width(),850); height=max(canvas.winfo_height(),500)
-        states=list(self.dtc_flow_state.items())
-        if not states:
-            canvas.create_text(width//2,70,text="Start a Test DTC run to see the DNS query path here",fill="#dce6f2",font=("Arial",15))
-            return
-        regions=len(states); card_w=min(330,max(250,(width-50)//regions)); gap=(width-card_w*regions)//(regions+1); top=55
-        canvas.create_text(width//2,22,text="Live DNS query flow by client / region",fill="#dce6f2",font=("Arial",13,"bold"))
-        for idx,(region,data) in enumerate(states):
-            x=gap+idx*(card_w+gap); cx=x+card_w//2; status=data["status"].upper()
-            color="#27ae60" if status=="NOERROR" else ("#e67e22" if status in ("RUNNING","PENDING","UNKNOWN") else "#c0392b")
-            # Region title
-            canvas.create_text(cx,top,text=region,fill="#58c7ff",font=("Arial",12,"bold"))
-            boxes=[(top+35,"CLIENT",data["client"]),(top+125,"DNS QUERY",data["query"]+"  "+data["record"]),(top+215,"RESOLVER",data["resolver"]),(top+305,"DNS RESPONSE",status+"\nA: "+data["answer"]+"\nSOA: "+data["soa"]) ]
-            for bi,(yy,title,value) in enumerate(boxes):
-                box_color=color if bi==3 else "#24749a"
-                canvas.create_rectangle(x,yy,x+card_w,yy+62,fill="#1d2b38",outline=box_color,width=2)
-                canvas.create_text(cx,yy+14,text=title,fill=box_color,font=("Arial",9,"bold"))
-                canvas.create_text(cx,yy+39,text=value[:115],fill="#f2f6fa",font=("Arial",9),width=card_w-16)
-                if bi<3:
-                    canvas.create_line(cx,yy+62,cx,yy+88,fill="#91a8bd",width=3,arrow=tk.LAST)
-            canvas.create_text(cx,top+390,text="Query path: Client → Resolver → Response",fill="#aab9c8",font=("Arial",8))
 
     def _dtc_history_path(self):
         return os.path.join(APP_DATA_DIR,"test_dtc_history.json")
@@ -2442,7 +2394,6 @@ class InfobloxDigApp:
                 except Exception:
                     pass
             try:
-                self.dtc_flow_update(region,label,member,query,record,"RUNNING","Waiting for DNS result","Waiting for DNS result","SSH login / query execution")
                 self.root.after(0,lambda r=region,s=server:self.dtc_live_text.insert("end",f"\n=== {r}: SSH login to {s} starting ===\n"))
                 if not re.fullmatch(r"(?:\d{1,3}\.){3}\d{1,3}",member):
                     out=execute_ssh(server,username,port,auth,password,key_file,key_pass,[f"dig {shlex_quote(member)} A +short"],log_cb)
@@ -2478,13 +2429,12 @@ class InfobloxDigApp:
                                 mr=self.dig_monitor_rows[mi]; mr.update({"status":actual,"a_record":a,"soa":soa,"end":datetime.datetime.now().strftime("%H:%M:%S"),"duration":f"{elapsed} ms","ended_ts":time.time(),"command":normalize_command(command)})
                         self.root.after(0,self._monitor_refresh)
                     except Exception: pass
-                    self.dtc_flow_update(region,label,resolver,query,record,actual,a,soa,f"Query {idx}/{count}; {elapsed} ms")
                     msg=f"[{region} {idx}/{count}] {command}\nStatus: {actual} | {elapsed} ms\nA Record: {a}\nSOA: {soa}\n{output.strip()}\n{'-'*60}\n"
                     self.root.after(0,lambda m=msg:self.dtc_live_text.insert("end",m)); self.root.after(0,lambda:self.dtc_live_text.see("end"))
                 execute_ssh(server,username,port,auth,password,key_file,key_pass,commands,log_cb,command_callback=cb)
                 done_regions.append(region)
             except Exception as exc:
-                region_errors.append((region,str(exc))); self.dtc_flow_update(region,label,resolver,query,record,"ERROR","Not received","Not received",str(exc)); log_cb(f"REGION ERROR: {exc}")
+                region_errors.append((region,str(exc))); log_cb(f"REGION ERROR: {exc}")
         threads=[]; offset=0
         for region,profile,member,label,password in regions:
             t=threading.Thread(target=run_region,args=(region,profile,member,label,password,offset),daemon=True); threads.append(t); t.start(); offset+=count
@@ -2544,8 +2494,6 @@ class InfobloxDigApp:
             self.dtc_start_button.configure(state="disabled"); self.dtc_status_label.configure(text="Running 3 regions in parallel..."); self.dtc_live_text.delete("1.0","end")
             try: self.open_live_output(); self.live_output_window.lower() if self.live_output_window is not None and self.live_output_window.winfo_exists() else None
             except Exception: pass
-            self.dtc_flow_state={}
-            self.dtc_open_flow_window()
             self.dtc_start_multi_region(query,record,count,regions); return
         profile=self.dtc_profiles.get(self.dtc_client_var.get())
         if not profile: messagebox.showwarning("Test DTC","Select a valid Client Server Profile.",parent=self.root); return
