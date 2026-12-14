@@ -4057,7 +4057,7 @@ class InfobloxDigApp:
             values = ["" if pd.isna(row[column]) else str(row[column]) for column in columns]
             all_row_values = ["" if pd.isna(value) else str(value) for value in row.tolist()]
             ips = self.fqdn_extract_ips(all_row_values)
-            action_text = f"▶ DIG ({len(ips)})" if ips else "NO IP"
+            action_text = "▶ DIG"  # Always show DIG; selected action determines whether resolver IPs are needed.
             self.fqdn_table.insert(
                 "",
                 "end",
@@ -4083,8 +4083,9 @@ class InfobloxDigApp:
             row = self.fqdn_results_df.iloc[dataframe_index]
             row_values = ["" if pd.isna(value) else str(value) for value in row.tolist()]
             ips = self.fqdn_extract_ips(row_values)
-            if ips:
-                self.fqdn_run_row_dig(row_values, ips)
+            # Run the selected DIG action even when this row has no extracted IPs.
+            # Domain-only mode needs no IP; resolver mode reads the Resolver IPs field.
+            self.fqdn_run_row_dig(row_values, ips)
         except Exception as exc:
             messagebox.showerror("FQDN DIG", f"Unable to run row DIG:\n{exc}")
 
