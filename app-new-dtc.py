@@ -4292,7 +4292,7 @@ class InfobloxDigApp:
             if not ips:
                 messagebox.showerror("FQDN DIG", "Please enter or select resolver IPv4 address(es).")
                 return
-            self.save_resolver_ip_history(ips)
+            self.save_resolver_ip_history(resolver_text)
             try:
                 self.fqdn_resolver_ips_entry.configure(values=self.load_resolver_ip_history())
             except Exception:
@@ -4496,14 +4496,23 @@ class InfobloxDigApp:
             if isinstance(data, list):
                 valid_history = []
                 for item in data:
-                    try:
-                        parsed_ip = ipaddress.ip_address(str(item).strip())
-                        if parsed_ip.version == 4:
-                            normalized_ip = str(parsed_ip)
-                            if normalized_ip not in valid_history:
-                                valid_history.append(normalized_ip)
-                    except ValueError:
+                    # Keep both single IPv4 entries and previously saved comma-separated groups.
+                    raw_parts = [part.strip() for part in str(item).split(",") if part.strip()]
+                    if not raw_parts:
                         continue
+                    normalized_parts = []
+                    try:
+                        for part in raw_parts:
+                            parsed_ip = ipaddress.ip_address(part)
+                            if parsed_ip.version != 4:
+                                raise ValueError("IPv4 only")
+                            normalized_parts.append(str(parsed_ip))
+                    except ValueError:
+                        # Ignore malformed history items such as single digits or random text.
+                        continue
+                    history_value = ",".join(dict.fromkeys(normalized_parts))
+                    if history_value and history_value not in valid_history:
+                        valid_history.append(history_value)
                 return valid_history
         except Exception:
             pass
@@ -4515,17 +4524,29 @@ class InfobloxDigApp:
             existing = self.load_resolver_ip_history()
             merged = []
             if isinstance(resolver_ips, str):
-                new_items = [item.strip() for item in resolver_ips.split(",") if item.strip()]
+                raw_items = [resolver_ips.strip()]
             else:
-                new_items = [str(item).strip() for item in resolver_ips if str(item).strip()]
-            for item in new_items + existing:
+                raw_items = [str(item).strip() for item in resolver_ips if str(item).strip()]
+            # Save the entered resolver set as one dropdown item, while also keeping
+            # each individual IPv4 available as a convenient history choice.
+            new_items = []
+            for raw_item in raw_items:
+                parts = [part.strip() for part in raw_item.split(",") if part.strip()]
+                normalized_parts = []
                 try:
-                    parsed_ip = ipaddress.ip_address(item)
-                    if parsed_ip.version != 4:
-                        continue
-                    item = str(parsed_ip)
+                    for part in parts:
+                        parsed_ip = ipaddress.ip_address(part)
+                        if parsed_ip.version != 4:
+                            raise ValueError("IPv4 only")
+                        normalized_parts.append(str(parsed_ip))
                 except ValueError:
                     continue
+                if normalized_parts:
+                    group = ",".join(dict.fromkeys(normalized_parts))
+                    new_items.append(group)
+                    if len(normalized_parts) > 1:
+                        new_items.extend(normalized_parts)
+            for item in new_items + existing:
                 if item not in merged:
                     merged.append(item)
             with open(RESOLVER_HISTORY_FILE, "w", encoding="utf-8") as history_file:
