@@ -2442,9 +2442,10 @@ class InfobloxDigApp:
         try:
             if all_rows:
                 wb=Workbook(); ws=wb.active; ws.title="Detailed Results"
-                headers=["Region","Query Number","Client Profile","Client Server","Member Input","Resolver IP","Query Name","Record Type","Command","Status","A Record","SOA","Query Time (ms)","Full DIG Output"]
+                headers=["Region","Query Number","Client Server","Resolver IP","Query Name","Record Type","Command","Status","A Record","SOA","Query Time (ms)","Full DIG Output"]
                 ws.append(headers)
-                for row in sorted(all_rows,key=lambda r:(r[0],r[1])): ws.append(row)
+                # Keep profile/member details in internal result rows for analysis, but omit them from the user-facing Excel report.
+                for row in sorted(all_rows,key=lambda r:(r[0],r[1])): ws.append([row[i] for i in (0,1,3,5,6,7,8,9,10,11,12,13)])
                 for cell in ws[1]: cell.font=Font(bold=True,color="FFFFFF"); cell.fill=PatternFill("solid",fgColor="17365D"); cell.alignment=Alignment(wrap_text=True)
                 ws.freeze_panes="A2"; ws.auto_filter.ref=ws.dimensions
                 summary=wb.create_sheet("Regional Summary"); summary.append(["Region","Total","NOERROR","NXDOMAIN","SERVFAIL","Other / Errors","Success %","Average Query Time (ms)"])
@@ -2599,9 +2600,10 @@ class InfobloxDigApp:
             if rows:
                 try:
                     wb=Workbook(); ws=wb.active; ws.title="Test DTC Results"
-                    headers=["Query Number","Client Profile","Client Server","Member Input","Resolver IP","Query Name","Record Type","Command","Status","A Record","SOA","Query Time (ms)","Full DIG Output"]
+                    headers=["Query Number","Client Server","Resolver IP","Query Name","Record Type","Command","Status","A Record","SOA","Query Time (ms)","Full DIG Output"]
                     ws.append(headers)
-                    for row in rows: ws.append(row)
+                    # Keep profile/member details in internal rows for execution, but omit these two columns from the Excel report.
+                    for row in rows: ws.append([row[i] for i in (0,2,4,5,6,7,8,9,10,11,12)])
                     for cell in ws[1]: cell.font=Font(bold=True,color="FFFFFF"); cell.fill=PatternFill("solid",fgColor="17365D"); cell.alignment=Alignment(wrap_text=True)
                     ws.freeze_panes="A2"; ws.auto_filter.ref=ws.dimensions
                     for col in range(1,len(headers)+1):
