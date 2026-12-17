@@ -1285,7 +1285,7 @@ def create_excel_result(commands, step1_output, step3_output, unsuccessful, serv
     wb = Workbook()
     ws = wb.active
     ws.title = "Results"
-    ws.append(["Server / IP", "Command", "Status", "A Record", "SOA"])
+    ws.append(["Server / IP", "Command", "Status", "A Record", "SOA", "Full DIG Output"])
     for cell in ws[1]:
         cell.font = Font(bold=True, color="FFFFFF")
         cell.fill = PatternFill("solid", fgColor="1F4E78")
@@ -1310,7 +1310,7 @@ def create_excel_result(commands, step1_output, step3_output, unsuccessful, serv
         if retry_output:
             response_output = retry_output
         a_record, soa_record = extract_a_record_and_soa(response_output)
-        ws.append([server, clean_command, final_status, a_record, soa_record])
+        ws.append([server, clean_command, final_status, a_record, soa_record, response_output])
     summary = wb.create_sheet("Summary")
     summary["A1"] = "INFOBLOX DIG SUMMARY"
     summary["A1"].font = Font(bold=True, size=14)
@@ -1350,6 +1350,13 @@ def create_excel_result(commands, step1_output, step3_output, unsuccessful, serv
     ws.column_dimensions["C"].width = 24
     ws.column_dimensions["D"].width = 45
     ws.column_dimensions["E"].width = 65
+    ws.column_dimensions["F"].width = 80
+    for row_cells in ws.iter_rows(min_row=2, min_col=6, max_col=6):
+        for output_cell in row_cells:
+            output_cell.alignment = Alignment(wrap_text=True, vertical="top")
+            output_cell.number_format = "@"
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = ws.dimensions
     summary.column_dimensions["A"].width = 35
     summary.column_dimensions["B"].width = 15
     wb.save(excel_file)
