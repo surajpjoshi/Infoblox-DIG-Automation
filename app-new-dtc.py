@@ -2815,7 +2815,8 @@ class InfobloxDigApp:
             font=font(10), text_color=COLOR_TEXT_MUTED, anchor="w"
         ).grid(row=5, column=0, padx=(18, 10), pady=(4, 14), sticky="w")
         self.main_server_profile_var = ctk.StringVar(value="Select Server Profile")
-        self.main_server_profile_menu = ctk.CTkOptionMenu(
+        # Searchable Server Profile selector: typing filters the saved profiles.
+        self.main_server_profile_menu = ctk.CTkComboBox(
             conn_card,
             variable=self.main_server_profile_var,
             values=["Select Server Profile"],
@@ -2823,14 +2824,19 @@ class InfobloxDigApp:
             height=38,
             corner_radius=10,
             fg_color=COLOR_SURFACE_ALT,
+            border_color=COLOR_BORDER,
             button_color=COLOR_ACCENT,
             button_hover_color=COLOR_ACCENT_HOVER,
             dropdown_fg_color=COLOR_SURFACE_ALT,
             dropdown_hover_color=COLOR_ACCENT,
-            font=font(11)
+            font=font(11),
+            state="normal"
         )
         self.main_server_profile_menu.grid(
             row=5, column=1, padx=(0, 10), pady=(4, 14), sticky="ew"
+        )
+        self.main_server_profile_menu.bind(
+            "<KeyRelease>", self.filter_main_server_profiles
         )
         ctk.CTkButton(
             conn_card,
@@ -6930,6 +6936,48 @@ class InfobloxDigApp:
 
 
     # Additive helpers for selecting a saved profile from the main DIG page.
+    def filter_main_server_profiles(self, event=None):
+        """Filter saved Main DIG server profiles as the user types."""
+        try:
+            query = str(self.main_server_profile_var.get() or "").strip().casefold()
+            profiles = getattr(self, "main_server_profiles", None)
+            if profiles is None:
+                profiles = self.load_server_profiles()
+                self.main_server_profiles = profiles
+
+            all_labels = []
+            for profile in profiles:
+                name = str(profile.get("name", "")).strip()
+                server = str(profile.get("server", "")).strip()
+                label = f"{name}  ({server})" if name and server else (name or server)
+                if label and label not in all_labels:
+                    all_labels.append(label)
+
+            if not query or query.casefold() == "select server profile":
+                filtered = all_labels or ["Select Server Profile"]
+            else:
+                filtered = [label for label in all_labels if query in label.casefold()]
+
+            self.main_server_profile_menu.configure(
+                values=filtered or ["No matching server profile"]
+            )
+            # Re-open the dropdown after filtering so matching profiles are visible
+            # immediately while typing. Guard the CTk implementation-specific call.
+            if filtered and event is not None:
+                self.main_server_profile_menu.after(1, self._open_main_profile_dropdown)
+        except Exception as exc:
+            self.log(f"[PROFILES] Unable to filter main DIG server profiles: {exc}")
+
+
+    def _open_main_profile_dropdown(self):
+        try:
+            opener = getattr(self.main_server_profile_menu, "_open_dropdown_menu", None)
+            if callable(opener):
+                opener()
+        except Exception:
+            pass
+
+
     def refresh_main_server_profiles(self):
         try:
             profiles = self.load_server_profiles()
@@ -6949,7 +6997,7 @@ class InfobloxDigApp:
 
 
     def main_server_profile_changed(self, value):
-        if value == "Select Server Profile":
+        if value in ("Select Server Profile", "No matching server profile"):
             return
         profile = None
         for item in getattr(self, "main_server_profiles", []):
