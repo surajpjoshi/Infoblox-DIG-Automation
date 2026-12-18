@@ -6961,10 +6961,11 @@ class InfobloxDigApp:
             self.main_server_profile_menu.configure(
                 values=filtered or ["No matching server profile"]
             )
-            # Re-open the dropdown after filtering so matching profiles are visible
-            # immediately while typing. Guard the CTk implementation-specific call.
-            if filtered and event is not None:
-                self.main_server_profile_menu.after(1, self._open_main_profile_dropdown)
+            # Do not automatically open the dropdown on every keystroke.
+            # Opening CTkComboBox's popup can steal keyboard focus, forcing the
+            # user to click the field again before entering the next character.
+            # Keep filtering the choices in the background so typing remains
+            # continuous; the user can open the filtered list with the arrow.
         except Exception as exc:
             self.log(f"[PROFILES] Unable to filter main DIG server profiles: {exc}")
 
