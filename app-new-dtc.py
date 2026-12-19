@@ -6961,22 +6961,31 @@ class InfobloxDigApp:
             self.main_server_profile_menu.configure(
                 values=filtered or ["No matching server profile"]
             )
-            # Do not automatically open the dropdown on every keystroke.
-            # Opening CTkComboBox's popup can steal keyboard focus, forcing the
-            # user to click the field again before entering the next character.
-            # Keep filtering the choices in the background so typing remains
-            # continuous; the user can open the filtered list with the arrow.
+            # Show filtered suggestions automatically while preserving the
+            # editable entry's keyboard focus so the user can keep typing.
+            if filtered:
+                self._open_main_profile_dropdown(restore_focus=True)
         except Exception as exc:
             self.log(f"[PROFILES] Unable to filter main DIG server profiles: {exc}")
 
 
-    def _open_main_profile_dropdown(self):
+    def _open_main_profile_dropdown(self, restore_focus=False):
         try:
             opener = getattr(self.main_server_profile_menu, "_open_dropdown_menu", None)
             if callable(opener):
                 opener()
-        except Exception:
-            pass
+            if restore_focus:
+                # CTkComboBox's popup may take focus when opened. Return focus
+                # to its embedded entry after the popup is displayed, without
+                # closing the suggestion list or interrupting continuous typing.
+                entry_widget = getattr(self.main_server_profile_menu, "_entry", None)
+                if entry_widget is not None:
+                    try:
+                        entry_widget.after_idle(entry_widget.focus_set)
+                    except Exception:
+                        entry_widget.focus_set()
+        except Exception as exc:
+            self.log(f"[PROFILES] Unable to open main DIG profile suggestions: {exc}")
 
 
     def refresh_main_server_profiles(self):
